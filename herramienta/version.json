@@ -1,5 +1,5 @@
 {
-  "version": "0.4.0",
-  "fecha": "2026-12-23",
-  "notas": "Ahora se llama Antifaz (de la familia Blacklime) en todo: nombre, ícono (el antifaz), dirección (/antifaz/) y copias («-tapado»). Tapa los datos personales antes de compartir un archivo con una IA. Tus ajustes y tu lista, guardados en este navegador, se trasladan solos. Incluye las correcciones de detección del 30 de octubre (cédulas con «No.», claves nuevas, datos partidos en varios renglones)."
+  "version": "0.4.1",
+  "fecha": "2026-12-24",
+  "notas": "Mantenimiento: se quitaron piezas internas que ya nadie usaba. Nada cambia en cómo se usa."
 }
