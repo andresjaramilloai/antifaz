@@ -18,6 +18,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 header.top { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
 .brand { font-weight: 650; font-size: 18px; display: flex; align-items: center; gap: 8px; }
 .brand img { width: 24px; height: 24px; border-radius: 6px; }
+/* En oscuro el cuadro negro del ícono se pierde contra el fondo: un filete claro lo marca (como el logotipo de la página). */
+@media (prefers-color-scheme: dark) { .brand img { box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 30%, transparent); } }
 a.brand { color: inherit; text-decoration: none; padding: 2px 6px; margin-left: -6px; border-radius: 8px; }
 a.brand:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }

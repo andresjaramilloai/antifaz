@@ -1,6 +1,6 @@
-# Anonimizador
+# Blacklime Antifaz
 
-Página de presentación y herramienta web para tapar datos sensibles en imágenes, PDF y texto antes de subirlos a una IA.
+Tapa los datos personales antes de compartir un archivo con una IA: página de presentación y herramienta web para imágenes, PDF y texto.
 
 - `/` — la página de presentación: qué hace, cómo se usa y cómo comprobar que no envía nada.
 - `/herramienta/` — la herramienta. Todo se procesa en el navegador; no hay servidor que reciba archivos.

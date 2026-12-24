@@ -1,4 +1,4 @@
-// Reglas de detección — puerto a JavaScript de Spec/reglas.md (la implementación de referencia es Mac/Sources/Anonimizador/Core).
+// Reglas de detección — puerto a JavaScript de Spec/reglas.md (la implementación de referencia es Mac/Sources/Antifaz/Core).
 // Sin dependencias: sirve igual en el navegador y en Node (así el corpus se prueba sin abrir un navegador).
 // Las posiciones son índices UTF-16, igual que NSRange en Mac.
 import { CONTEXTO } from './contexto-nombres.js';
@@ -142,8 +142,8 @@ const ID_PREFIX = String.raw`(?:\bc\.?\s?c\.?|\bc[eé]dula(?:\s+de\s+(?:ciudadan
 const PHONE_WORD = String.raw`\b(?:tel[eé]fono|tel|fijo|cel|celular|m[oó]vil|movil|whatsapp|wpp|phone|telefone)\b`;
 const ACCOUNT_WORD = String.raw`\b(?:cuenta|cta|ahorros|corriente|account|conta)\b`;
 
-function rule(kind, pattern, { group = 0, ci = false, validate = null } = {}) {
-  return { kind, group, validate, re: new RegExp(pattern, 'gd' + (ci ? 'i' : '')) };
+function rule(kind, pattern, { group = 0, ci = false, u = false, validate = null } = {}) {
+  return { kind, group, validate, re: new RegExp(pattern, 'gd' + (ci ? 'i' : '') + (u ? 'u' : '')) };
 }
 
 const RULES = [
@@ -155,13 +155,17 @@ const RULES = [
   rule('token', String.raw`\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}`),
   rule('token', String.raw`\bBearer\s+([A-Za-z0-9._\-]{20,})`, { group: 1 }),
   rule('token', String.raw`[?&](?:token|access_token|api_key|apikey|key|secret|sig)=([^&\s]{6,})`, { group: 1, ci: true }),
-  rule('password', String.raw`\b(?:password|passwd|pwd|contraseña|clave|senha|pass)\s*[:=]\s*(\S+)`, { group: 1, ci: true }),
-  rule('email', String.raw`[A-Za-z0-9._%+\-]+@ ?[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`),
+  rule('token', String.raw`\b[sr]k_(?:live|test)_[A-Za-z0-9]{10,}`),
+  rule('token', String.raw`\bgithub_pat_[A-Za-z0-9_]{20,}`),
+  rule('token', String.raw`\bglpat-[A-Za-z0-9_\-]{20,}`),
+  rule('token', String.raw`(?<![A-Za-z0-9])(?:[A-Za-z0-9]+_)*(?:api[_\-]?key|secret(?:[_\-]access)?[_\-]key|access[_\-]token|auth[_\-]token|token|secret)\s*[:=]\s*["']?([A-Za-z0-9/+_\-.]{12,})`, { group: 1, ci: true }),
+  rule('password', String.raw`(?<![A-Za-z0-9])(?:password|passwd|pwd|contrase[ñn]a|clave(?:\s+de\s+acceso|\s+wi-?fi)?|senha|pass)\s*[:=]\s*(\S+)`, { group: 1, ci: true }),
+  rule('email', String.raw`(?<![\p{L}\p{N}._%+\-])[\p{L}\p{N}._%+\-]+@ ?[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`, { u: true }),
   rule('card', String.raw`(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)`, { validate: card }),
   rule('bank', String.raw`\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b`, { validate: iban }),
   rule('bank', String.raw`(?<!\d)\d{18}(?!\d)`, { validate: clabe }),
   rule('bank', ACCOUNT_WORD + String.raw`[^\d\n]{0,25}?(\d[\d\- ]{7,22}\d)(?![\d])`, { group: 1, ci: true, validate: accountValue }),
-  rule('id', ID_PREFIX + String.raw`\s*[:.#]?\s*(?:N[°ºo.]\s*)?([A-Z0-9][A-Z0-9.\-]{4,}[A-Z0-9])`, { group: 1, ci: true, validate: idValue }),
+  rule('id', ID_PREFIX + String.raw`[\s:.#]{0,4}(?:(?:n[°ºo]|nro|n[uú]mero|n)\.?[\s:#]{0,3})?([A-Z0-9][A-Z0-9.\-]{4,}[A-Z0-9])`, { group: 1, ci: true, validate: idValue }),
   rule('id', String.raw`(?<![\d.\-])\d{1,3}(?:\.\d{3}){2}-\d(?![\d])`, { validate: nit }),
   rule('id', String.raw`(?<![\d.\-])\d{9,10}-\d(?![\d])`, { validate: nit }),
   rule('id', String.raw`(?<![\d.\-])\d{3}\.\d{3}\.\d{3}-\d{2}(?![\d])`, { validate: cpf }),
@@ -171,11 +175,11 @@ const RULES = [
   rule('id', String.raw`(?<![\w])[A-Z]{4}\d{6}[HM][A-Z]{2}[B-DF-HJ-NP-TV-Z]{3}[A-Z0-9]\d(?![\w])`),
   rule('id', String.raw`(?<![\w])[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}(?![\w])`),
   rule('id', String.raw`(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)`),
-  rule('ip', String.raw`(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])`),
+  rule('ip', String.raw`(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\d|\.\d)`),
   rule('phone', String.raw`(?<![\w+])(?:\+|00)57[\s.\-]?3\d{2}[\s.\-]?\d{3}[\s.\-]?\d{4}(?!\d)`),
   rule('phone', String.raw`(?<![\w.\-+])3(?:0\d|1\d|2[0-4]|5[01])\d{7}(?![\d])`),
   rule('phone', String.raw`(?<![\w+])\(?60[1-8]\)?[\s.\-]?\d{3}[\s.\-]?\d{4}(?![\d])`),
-  rule('phone', PHONE_WORD + String.raw`\.?\s*[:#]?\s*(\+?\d[\d\s.\-()]{5,18}\d)`, { group: 1, ci: true, validate: phoneValue }),
+  rule('phone', PHONE_WORD + String.raw`\.?\s*[:#]?\s*(?:n[°ºo]?\.?\s*)?(\+?\d[\d\s.\-()]{5,18}\d)`, { group: 1, ci: true, validate: phoneValue }),
   rule('phone', String.raw`(?<![\w.])(?<!\d[\s.\-])(?:\+\d{1,3}[\s.\-]?)?(?:\(\d{2,4}\)[\s.\-]?|\d{2,4}[\s.\-])\d{3,5}[\s.\-]\d{3,4}(?!\w)(?![\s.\-]\d)`,
     { validate: (s) => { const n = digits(s).length; return n >= 9 && n <= 14; } }),
 ];
@@ -325,11 +329,16 @@ export function nombresPorContexto(text) {
   return out;
 }
 
+// El espacio duro (NBSP) cuenta como espacio y el \r de Windows como salto de renglón: carácter por carácter, así las
+// posiciones encontradas valen igual en el texto original.
+const comoEspacios = (t) => t.replace(/[\u00A0\u202F]/g, ' ').replace(/\r/g, '\n');
+
 /**
  * Todo lo sensible de `text`, sin solapes. Si dos candidatos se solapan gana el más largo; en empate, la regla que va antes.
  * `kinds`: conjunto de tipos a buscar (por defecto todos). `terms`: lista propia [{text, kind}].
  */
 export function find(text, { terms = [], kinds = null, ocr = false } = {}) {
+  text = comoEspacios(text);
   const want = (k) => !kinds || kinds.has(k);
   const candidates = [];
   (ocr ? [...RULES, OCR_EMAIL] : RULES).forEach((r, order) => {

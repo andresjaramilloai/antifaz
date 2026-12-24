@@ -12,9 +12,14 @@ export function rectOf(start, end, line) {
     if (b <= a) continue;
     // La parte de la palabra se calcula en proporción a sus letras; si lo que sobra a un lado es solo
     // puntuación («45,» o «(604)»), se cubre la palabra entera para no dejar un trozo de cifra a la vista.
+    // Si sobran letras («Tel:3001234567»), la parte se amplía un ancho de letra medio hacia ese lado (sin salir de la
+    // palabra): las letras no miden lo mismo («T», «l», «:» son más angostas que una cifra) y quedaba medio dígito a la vista.
     const soloSignos = (s) => /^[\p{P}\p{S}]*$/u.test(s);
-    const fa = soloSignos(w.text.slice(0, a - ws)) ? 0 : (a - ws) / Math.max(w.text.length, 1);
-    const fb = soloSignos(w.text.slice(b - ws)) ? 1 : (b - ws) / Math.max(w.text.length, 1);
+    const n = Math.max(w.text.length, 1);
+    let fa = soloSignos(w.text.slice(0, a - ws)) ? 0 : (a - ws) / n;
+    let fb = soloSignos(w.text.slice(b - ws)) ? 1 : (b - ws) / n;
+    if (fa > 0) fa = Math.max(0, fa - 1 / n);
+    if (fb < 1) fb = Math.min(1, fb + 1 / n);
     const part = { x0: w.rect.x + w.rect.w * fa, y0: w.rect.y, x1: w.rect.x + w.rect.w * fb, y1: w.rect.y + w.rect.h };
     box = box ? { x0: Math.min(box.x0, part.x0), y0: Math.min(box.y0, part.y0), x1: Math.max(box.x1, part.x1), y1: Math.max(box.y1, part.y1) } : part;
   }
@@ -24,6 +29,8 @@ export function rectOf(start, end, line) {
 let nextId = 1;
 const R = CONTEXTO.renglones;
 const abajo = (r) => r.y + r.h;
+/** Cuántos renglones del mismo párrafo se unen como mucho para buscar un dato que cruza varios saltos. */
+const MAX_CADENA = 8;
 
 /** El renglón de encima de `lines[b]`: el más cercano por arriba que se le solapa en horizontal, a no más de
  *  `R.hueco` alturas (la firma bajo «Atentamente,» puede estar lejos). -1 si no hay. */
@@ -47,9 +54,24 @@ export function mismoParrafo(a, b) {
   return b.rect.y - abajo(a.rect) <= R.parrafo * Math.max(hA, hB) && Math.min(hA, hB) >= R.alturas * Math.max(hA, hB);
 }
 /**
+ * Cómo se unen dos renglones seguidos para buscar lo que cruza el salto. Siempre: con un espacio (mismo párrafo) o con un
+ * salto de renglón (no). Además, en el mismo párrafo, SIN espacio y antes que la anterior cuando el renglón de arriba
+ * termina pegado en «@», «.» o «_», o el de abajo empieza por «@» o «.»: un correo partido («laura.mejia@andina.» /
+ * «example.com») no admite el espacio. Y si arriba termina en letra + guion de corte y abajo sigue una letra («andi-» /
+ * «na.example.com»), sin el guion y solo para correos. Las uniones sin espacio solo aportan lo que cruza el salto.
+ */
+export function uniones(arriba, abajoT, mismo) {
+  const lista = [{ sep: mismo ? ' ' : '\n', quita: 0 }];
+  if (!mismo) return lista;
+  if (/[@._]$/.test(arriba) || /^[@.]/.test(abajoT)) lista.unshift({ sep: '', quita: 0, soloCruce: true });
+  else if (/\p{L}-$/u.test(arriba) && /^\p{L}/u.test(abajoT)) lista.unshift({ sep: '', quita: 1, soloCruce: true, kinds: ['email'] });
+  return lista;
+}
+
+/**
  * Hallazgos de las líneas leídas de una página. `text` solo vive en memoria; en pantalla se muestra `hint`.
  * Un dato partido en dos renglones del mismo párrafo (una cuenta que sigue abajo, un nombre que sigue en el
- * renglón de abajo) es UN hallazgo con dos cajas: `rect` y `more`.
+ * renglón de abajo) es UN hallazgo con dos cajas: `rect` y `more`; si cruza más saltos, una caja por renglón.
  */
 export function findingsFromLines(lines, settings, page = 0) {
   const out = [];
@@ -73,30 +95,76 @@ export function findingsFromLines(lines, settings, page = 0) {
     if (la < 0) return;
     const a = lines[la];
     const mismo = mismoParrafo(a, b);
-    const corte = a.text.length; const unido = `${a.text}${mismo ? ' ' : '\n'}${b.text}`;
-    for (const m of find(unido, { ...settings, ocr: true })) {
-      if (mismo && m.start < corte && m.end > corte + 1) {
-        const finB = m.end - corte - 1;
-        const rect = rectOf(m.start, corte, a); const otra = rectOf(0, finB, b);
-        if (!rect || !otra) continue;
-        // Lo que la pasada por renglón encontró DENTRO de este dato (p. ej. media tarjeta tomada como teléfono) sobra.
-        for (const f of out) if ((f._l === la && f._a >= m.start && f._b <= corte) || (f._l === lb && f._b <= finB)) reemplazados.add(f);
-        const text = unido.slice(m.start, m.end);
-        out.push({ id: nextId++, kind: m.kind, text, hint: hint(text), rect, more: [otra], page, enabled: true, manual: false, _l: la, _a: m.start, _b: corte, _l2: lb, _a2: 0, _b2: finB });
-        continue;
+    for (const u of uniones(a.text, b.text, mismo)) {
+      // `corte`: dónde acaba lo de arriba dentro de `unido`; `sep`: largo de lo que va entre los dos renglones (0, 1).
+      const corte = a.text.length - u.quita; const sep = u.sep.length;
+      const unido = `${a.text.slice(0, corte)}${u.sep}${b.text}`;
+      const antes = out.length;                                      // lo hallado por las uniones anteriores
+      for (const m of find(unido, { ...settings, ocr: true })) {
+        if (u.kinds && !u.kinds.includes(m.kind)) continue;
+        if (mismo && m.start < corte && m.end > corte + sep) {
+          const finB = m.end - corte - sep;
+          // Otra unión de estos dos renglones ya lo tomó (el correo unido sin espacio y luego con espacio).
+          if (out.slice(0, antes).some((f) => !reemplazados.has(f) && f._l === la && f._l2 === lb)) continue;
+          // La caja de arriba llega hasta el final del renglón (también el guion de corte que se quitó al unir).
+          const rect = rectOf(m.start, a.text.length, a); const otra = rectOf(0, finB, b);
+          if (!rect || !otra) continue;
+          // Lo que la pasada por renglón encontró DENTRO de este dato (p. ej. media tarjeta tomada como teléfono) sobra.
+          for (const f of out) if ((f._l === la && f._a >= m.start && f._b <= a.text.length) || (f._l === lb && f._b <= finB)) reemplazados.add(f);
+          const text = unido.slice(m.start, m.end);
+          out.push({ id: nextId++, kind: m.kind, text, hint: hint(text), rect, more: [otra], page, enabled: true, manual: false, _l: la, _a: m.start, _b: a.text.length, _l2: lb, _a2: 0, _b2: finB });
+          continue;
+        }
+        if (u.soloCruce) continue;                                   // las uniones sin espacio solo sirven para lo que cruza
+        if (m.start < corte && m.end > corte) continue;               // toca el salto de renglón: no es de ninguno de los dos
+        const enB = m.start >= corte + sep;
+        const L = enB ? lb : la; const linea = enB ? b : a;
+        const ini = enB ? m.start - corte - sep : m.start; const fin = enB ? m.end - corte - sep : m.end;
+        if (out.some((f) => !reemplazados.has(f) && ocupa(f, L, ini, fin))) continue;
+        const rect = rectOf(ini, fin, linea);
+        if (!rect) continue;
+        const text = linea.text.slice(ini, fin);
+        out.push({ id: nextId++, kind: m.kind, text, hint: hint(text), rect, page, enabled: true, manual: false, _l: L, _a: ini, _b: fin });
       }
-      if (m.start < corte && m.end > corte) continue;               // toca el salto de renglón: no es de ninguno de los dos
-      const enB = m.start > corte;
-      const L = enB ? lb : la; const linea = enB ? b : a;
-      const ini = enB ? m.start - corte - 1 : m.start; const fin = enB ? m.end - corte - 1 : m.end;
-      if (out.some((f) => !reemplazados.has(f) && ocupa(f, L, ini, fin))) continue;
-      const rect = rectOf(ini, fin, linea);
-      if (!rect) continue;
-      const text = linea.text.slice(ini, fin);
-      out.push({ id: nextId++, kind: m.kind, text, hint: hint(text), rect, page, enabled: true, manual: false, _l: L, _a: ini, _b: fin });
     }
   });
-  return out.filter((f) => !reemplazados.has(f)).map(({ _l, _a, _b, _l2, _a2, _b2, ...f }) => f);
+
+  // Un dato que cruza DOS saltos o más dentro del mismo párrafo (un IBAN en tres renglones de una columna angosta): cada
+  // renglón se une con espacios a los de encima del mismo párrafo (hasta `MAX_CADENA` renglones) y el dato sale con una caja
+  // por renglón (`rect` + `more`). Solo se toma aquí lo que cruza dos saltos o más y acaba en el último renglón de la cadena
+  // (así cada dato sale una sola vez); lo hallado antes DENTRO de él (media cuenta, dos «teléfonos» solapados) sobra.
+  const tramos = (f) => f._t || [{ l: f._l, a: f._a, b: f._b }, ...(f._l2 != null ? [{ l: f._l2, a: f._a2, b: f._b2 }] : [])];
+  lines.forEach((_, lb) => {
+    const cadena = [lb];
+    for (let i = lb; cadena.length < MAX_CADENA;) {
+      const la = encima(lines, i);
+      if (la < 0 || cadena.includes(la) || !mismoParrafo(lines[la], lines[i])) break;
+      cadena.unshift(la); i = la;
+    }
+    if (cadena.length < 3) return;
+    const desde = []; let unido = '';
+    cadena.forEach((l, k) => { if (k) unido += ' '; desde.push(unido.length); unido += lines[l].text; });
+    const k = cadena.length - 1;
+    for (const m of find(unido, { ...settings, ocr: true })) {
+      let i = 0; while (i < k && desde[i + 1] <= m.start) i++;              // renglón donde empieza
+      if (m.start >= desde[i] + lines[cadena[i]].text.length) i++;          // (empieza en el espacio de la unión)
+      let j = k; while (j > 0 && desde[j] >= m.end) j--;                    // renglón donde acaba
+      if (j !== k || j - i < 2) continue;
+      const t = []; const cajas = [];
+      for (let q = i; q <= j; q++) {
+        const L = cadena[q]; const largo = lines[L].text.length;
+        const ini = q === i ? m.start - desde[q] : 0; const fin = q === j ? Math.min(m.end - desde[q], largo) : largo;
+        const r = rectOf(ini, fin, lines[L]);
+        if (!r) break;
+        t.push({ l: L, a: ini, b: fin }); cajas.push(r);
+      }
+      if (cajas.length !== j - i + 1) continue;
+      for (const f of out) if (tramos(f).every((x) => t.some((y) => y.l === x.l && x.a >= y.a && x.b <= y.b))) reemplazados.add(f);
+      const text = unido.slice(m.start, m.end);
+      out.push({ id: nextId++, kind: m.kind, text, hint: hint(text), rect: cajas[0], more: cajas.slice(1), page, enabled: true, manual: false, _l: t[0].l, _a: t[0].a, _b: t[0].b, _t: t });
+    }
+  });
+  return out.filter((f) => !reemplazados.has(f)).map(({ _l, _a, _b, _l2, _a2, _b2, _t, ...f }) => f);
 }
 
 export function manualFinding(rect, page) {

@@ -5,10 +5,10 @@
 // se desinstala solo.
 //
 // Esta página no lo registra: solo existe para limpiar. Se puede borrar cuando haya pasado un tiempo.
-// Solo toca lo de la herramienta (cachés «anon-…», que comparten origen con otras páginas del
+// Solo toca lo de la herramienta (cachés «anon-…» de entonces, que comparten origen con otras páginas del
 // usuario) y deja lo que ya esté guardado de /herramienta/. Si cambia SITIO o BASE en src/config.ts,
 // la ruta de abajo debe cambiar con ellos.
-const HERRAMIENTA = "/anonimizador/herramienta/";
+const HERRAMIENTA = "/antifaz/herramienta/";
 
 self.addEventListener("install", () => self.skipWaiting());
 

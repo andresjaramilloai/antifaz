@@ -1,11 +1,22 @@
 // Textos: el español es la clave (igual que L("…") en la app de Mac). Los archivos mac-*.json se copian de Mac/Resources; web-*.json son los textos propios de la web.
+// Hasta el 23 dic 2026 lo guardado en este navegador empezaba por «anon.» (el nombre viejo): se pasa una vez a «antifaz.»
+// (sin pisar lo que ya exista) y se borra lo viejo. Este módulo se carga antes que la interfaz, así nada lee las claves viejas.
+try {
+  for (const k of Object.keys(localStorage)) {
+    if (!k.startsWith('anon.')) continue;
+    const nueva = 'antifaz.' + k.slice(5);
+    if (localStorage.getItem(nueva) == null) localStorage.setItem(nueva, localStorage.getItem(k));
+    localStorage.removeItem(k);
+  }
+} catch (e) { /* sin almacenamiento */ }
+
 const LANGS = ['es', 'en', 'pt'];
 let table = {};
 let lang = 'es';
 
 export function detect() {
   let saved = null;
-  try { saved = localStorage.getItem('anon.lang'); } catch (e) { /* sin almacenamiento */ }
+  try { saved = localStorage.getItem('antifaz.lang'); } catch (e) { /* sin almacenamiento */ }
   if (saved && LANGS.includes(saved)) return saved;
   for (const l of navigator.languages || [navigator.language || 'es']) {
     const c = String(l).toLowerCase();
@@ -26,7 +37,7 @@ export async function setLang(l, { save = true } = {}) {
     }
   }
   document.documentElement.lang = lang === 'pt' ? 'pt-BR' : lang;
-  if (save) { try { localStorage.setItem('anon.lang', lang); } catch (e) { /* ignorar */ } }
+  if (save) { try { localStorage.setItem('antifaz.lang', lang); } catch (e) { /* ignorar */ } }
   return lang;
 }
 

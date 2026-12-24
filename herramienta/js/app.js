@@ -1,4 +1,4 @@
-// Anonimizador web — la interfaz. Todo se procesa en este navegador: no hay servidor que reciba archivos.
+// Antifaz web (Blacklime Antifaz) — la interfaz. Todo se procesa en este navegador: no hay servidor que reciba archivos.
 import { t, detect, setLang, getLang } from './i18n.js';
 import { find, AUTOMATIC, LISTED, Placeholders } from './rules.js';
 import { recognizeLines, langsFor, stopOcr } from './ocr.js';
@@ -30,8 +30,8 @@ function toast(msg) {
 }
 
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('anon.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem('anon.' + k, JSON.stringify(v)); } catch (e) { /* sin almacenamiento: queda en memoria */ } },
+  get(k, d) { try { const v = localStorage.getItem('antifaz.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('antifaz.' + k, JSON.stringify(v)); } catch (e) { /* sin almacenamiento: queda en memoria */ } },
 };
 
 const KIND_TITLE = () => ({
@@ -204,12 +204,21 @@ async function anonymize() {
   const doc = S.doc;
   busy(t('Creando la copia…'));
   await new Promise((r) => setTimeout(r, 30));
-  const red = doc.pages.map((p, i) => redactedCanvas(p, S.findings.filter((f) => f.page === i)));
-  let blob; let ext;
-  if (doc.isPdf) { blob = new Blob([await pdfFromCanvases(red, doc.sizes)], { type: 'application/pdf' }); ext = 'pdf'; }
-  else { blob = await encode(red[0], doc.type, 0.92); ext = doc.type === 'image/jpeg' ? 'jpg' : 'png'; }
+  let red; let blob; let ext;
+  try {
+    red = doc.pages.map((p, i) => redactedCanvas(p, S.findings.filter((f) => f.page === i)));
+    if (doc.isPdf) { blob = new Blob([await pdfFromCanvases(red, doc.sizes)], { type: 'application/pdf' }); ext = 'pdf'; }
+    else { blob = await encode(red[0], doc.type, 0.92); ext = doc.type === 'image/jpeg' ? 'jpg' : 'png'; }
+    if (!blob) throw new Error('encode');
+  } catch (e) {
+    // Sin memoria para el lienzo (archivos grandes, sobre todo en iPhone) o el navegador no pudo crear la imagen: volver a la revisión.
+    console.error(e);
+    S.stage = 'review'; render();
+    showError(t('No pude crear la copia. Vuelve a intentarlo; si pasa otra vez, prueba con un archivo más pequeño o con otro navegador.'));
+    return;
+  }
   if (S.result && S.result.url) URL.revokeObjectURL(S.result.url);
-  S.result = { blob, url: URL.createObjectURL(blob), name: `${doc.name}-anonimizado.${ext}`, bytes: blob.size, hidden: enabledCount(), thumb: red[0] };
+  S.result = { blob, url: URL.createObjectURL(blob), name: `${doc.name}-tapado.${ext}`, bytes: blob.size, hidden: enabledCount(), thumb: red[0] };
   S.stage = 'done'; render();
   toast(hiddenMessage(S.result.hidden));
 }
@@ -312,14 +321,14 @@ function reviewView() {
         h('p', { class: 'muted' }, t('Quita la marca de lo que no quieras tapar.')), list]
       : [h('h2', {}, t('No encontré datos sensibles')), h('p', { class: 'muted' }, t('Eso no significa que no haya: revisa la imagen. Si ves algo, arrastra sobre él para taparlo, o añade el término en Ajustes › Mi lista.'))],
     h('div', { class: 'spacer' }),
-    h('button', { class: 'btn primary big', onclick: anonymize }, enabledCount() === 0 ? t('Guardar copia sin tapar nada') : t('Anonimizar (%@)', enabledCount())),
+    h('button', { class: 'btn primary big', onclick: anonymize }, enabledCount() === 0 ? t('Guardar copia sin tapar nada') : t('Tapar (%@)', enabledCount())),
     h('p', { class: 'muted' }, d.isPdf ? t('Se crea una copia nueva; el PDF resultante es una imagen y no se podrá buscar ni copiar su texto.') : t('Se crea una copia nueva; el original no se toca.')));
   return h('div', { class: 'review' }, h('div', { class: 'preview-col' }, bar, wrap), side);
 }
 
 function resultView() {
   const r = S.result; const d = S.doc;
-  const thumb = r.thumb; const img = h('canvas', { class: 'thumb', width: thumb.width, height: thumb.height, role: 'img', 'aria-label': t('Copia anonimizada; arrástrala a donde la necesites') });
+  const thumb = r.thumb; const img = h('canvas', { class: 'thumb', width: thumb.width, height: thumb.height, role: 'img', 'aria-label': t('Copia tapada; arrástrala a donde la necesites') });
   img.getContext('2d').drawImage(thumb, 0, 0);
   if (!d.isPdf) {
     img.draggable = true;
@@ -333,7 +342,7 @@ function resultView() {
       h('button', { class: 'btn primary big', onclick: download }, t('Descargar')),
       d.isPdf ? null : h('button', { class: 'btn big', onclick: copyResult }, t('Copiar')),
       h('button', { class: 'btn big', onclick: () => { S.stage = 'review'; render(); } }, t('Volver a revisar')),
-      h('button', { class: 'btn big', onclick: () => { resetDoc(); render(); } }, t('Anonimizar otro'))),
+      h('button', { class: 'btn big', onclick: () => { resetDoc(); render(); } }, t('Tapar otro'))),
     h('p', { class: 'warnline' }, '⚠ ' + t('Revisa el resultado antes de compartirlo: la lectura del texto puede fallar y algún dato podría no taparse.')));
 }
 
@@ -385,9 +394,9 @@ function textView() {
   const left = h('div', { class: 'pane' }, h('div', { class: 'head' }, h('h2', {}, t('Texto original')), h('span', {}, h('button', { class: 'btn small', onclick: async () => { try { ta.value = await navigator.clipboard.readText(); S.text.input = ta.value; updateTextPanes(); } catch (e) { toast(t('No pude leer el portapapeles: pega con Ctrl+V (⌘V en Mac) estando en esta página.')); } } }, t('Pegar')), ' ',
     h('button', { class: 'btn small', onclick: () => { S.text.sampleTerms = TEXT_SAMPLE_TERMS; ta.value = TEXT_SAMPLE; S.text.input = TEXT_SAMPLE; updateTextPanes(); } }, t('Probar con un ejemplo')), ' ',
     h('button', { class: 'btn small', onclick: () => { ta.value = ''; S.text.input = ''; S.text.sampleTerms = []; updateTextPanes(); } }, t('Borrar')))), ta);
-  const right = h('div', { class: 'pane' }, h('div', { class: 'head' }, h('h2', {}, t('Texto anonimizado')),
+  const right = h('div', { class: 'pane' }, h('div', { class: 'head' }, h('h2', {}, t('Texto tapado')),
     h('button', { class: 'btn small primary', onclick: async () => { try { await navigator.clipboard.writeText(textOutput()); const n = S.text.findings.filter((f) => f.enabled).length; toast(n === 0 ? t('Texto copiado (no había nada que ocultar)') : t('Copiado: %@', hiddenMessage(n))); } catch (e) { toast(t('Este navegador no dejó copiar: selecciona el texto y cópialo a mano.')); } } }, t('Copiar resultado'))),
-  h('div', { class: 'out', id: 'text-out', 'aria-label': t('Texto anonimizado'), tabindex: 0 }),
+  h('div', { class: 'out', id: 'text-out', 'aria-label': t('Texto tapado'), tabindex: 0 }),
   h('p', { class: 'muted', id: 'text-sample', hidden: true }, t('En el ejemplo, «Constructora Andina Ltda» cuenta como una empresa de tu lista: las empresas solo se tapan si están en ella. Agrega las tuyas en Ajustes › Mi lista.')),
   h('div', { id: 'text-tags' }),
   h('div', { class: 'head' }, h('span', { class: 'muted', id: 'text-mem' }), h('button', { class: 'btn small', id: 'text-forget', onclick: () => { S.ph.forget(); S.text.disabled.clear(); updateTextPanes(); toast(t('Listo: se olvidaron todas las equivalencias')); } }, t('Olvidar todo'))));
@@ -400,7 +409,7 @@ function updateRestorePanes() {
   const out = $('#rest-out'); if (out) out.textContent = r.text;
   const st = $('#rest-status'); if (!st) return;
   st.replaceChildren();
-  if (S.ph.size === 0) st.append(h('p', { class: 'muted' }, t('No recuerdo ninguna equivalencia. Primero anonimiza un texto en la pestaña «Texto» y envíalo a la IA.')));
+  if (S.ph.size === 0) st.append(h('p', { class: 'muted' }, t('No recuerdo ninguna equivalencia. Primero tapa los datos de un texto en la pestaña «Texto» y envíalo a la IA.')));
   else if (S.answer) {
     st.append(h('p', {}, t('Se devolvieron %@ datos.', r.restored)));
     if (r.unknown > 0) st.append(h('p', { class: 'warnline' }, t('Etiquetas que no reconozco: %@ (¿pulsaste «Olvidar todo» o vienen de otra sesión?).', r.unknown)));
@@ -452,13 +461,13 @@ function openSettings() {
 }
 
 const HELP = () => [
-  [t('Cómo se usa'), t('Arrastra una imagen o un PDF a la ventana, o pega un texto. La página marca lo sensible; quita la marca de lo que no debe taparse y pulsa «Anonimizar». Sale una copia nueva lista para descargar, arrastrar a la IA o copiar.')],
+  [t('Cómo se usa'), t('Arrastra una imagen o un PDF a la ventana, o pega un texto. La página marca lo sensible; quita la marca de lo que no debe taparse y pulsa «Tapar». Sale una copia nueva lista para descargar, arrastrar a la IA o copiar.')],
   [t('Qué busca la página'), t('Correos, teléfonos (incluidos celulares y fijos de Colombia), tarjetas, documentos (cédula, NIT, RUT, CPF, DNI y otros), cuentas bancarias, direcciones IP, claves y tokens, contraseñas escritas con «clave:» o «password:», nombres de personas (por lo que los rodea, como «la señora…», «Nombre:» o la firma, o por un nombre común seguido de apellido) y los términos de tu lista.')],
   [t('Qué NO detecta'), t('Empresas que no estén en tu lista, nombres de personas sin nada que los anuncie (como «Reunión con Juan»), contraseñas escritas con puntos, texto muy pequeño o borroso, y números de documento sueltos sin ninguna palabra que los acompañe (como «cédula» o «NIT»). Por eso siempre hay que revisar.')],
   [t('Tapar a mano'), t('Si ves algo que la página no marcó, arrastra el ratón (o el dedo) sobre la imagen para dibujar un recuadro: se tapa igual que lo demás.')],
   [t('PDF: qué cambia'), t('Cada página se convierte en imagen, se tapa y se arma un PDF nuevo. Así lo tapado no se puede recuperar ni copiar. A cambio, el PDF nuevo ya no se puede buscar ni seleccionar texto, y pesa más. Se borran autor, título y demás metadatos.')],
   [t('Texto pegado y marcadores'), t('Cada dato se cambia por una etiqueta como [CORREO 1] o [EMPRESA 1]. El mismo dato recibe siempre la misma etiqueta mientras la pestaña esté abierta. «Olvidar todo» borra esa memoria.')],
-  [t('Devolver los datos reales'), t('Después de enviar un texto anonimizado a la IA, pega su respuesta en la pestaña «Devolver»: las etiquetas como [CORREO 1] vuelven a ser los datos reales. Funciona solo mientras esta pestaña siga abierta. Ese resultado muestra datos reales: úsalo para ti.')],
+  [t('Devolver los datos reales'), t('Después de enviar un texto tapado a la IA, pega su respuesta en la pestaña «Devolver»: las etiquetas como [CORREO 1] vuelven a ser los datos reales. Funciona solo mientras esta pestaña siga abierta. Ese resultado muestra datos reales: úsalo para ti.')],
   [t('Mi lista'), t('En Ajustes › Mi lista añade las empresas, clientes, personas o proyectos que siempre deben ocultarse. No importan las mayúsculas ni las tildes, pero sí que sea la palabra completa.')],
   [t('Privacidad y cómo comprobarla'), t('Todo se procesa dentro de tu navegador: no hay servidor que reciba archivos y el navegador bloquea cualquier envío a otros sitios. Puedes comprobarlo en «Verificar»: prepara la página para usarla sin conexión, desconecta internet y verás que todo sigue funcionando.')],
   [t('Navegadores y límites'), t('Funciona en Chrome, Edge, Firefox y Safari recientes, en computador y celular. La lectura del texto es menos precisa que en la app de escritorio para Mac, sobre todo con letra pequeña, borrosa o inclinada. Un PDF puede tener hasta %@ páginas. No abre vídeos ni fotos HEIC (fuera de Safari).', MAX_PAGES)],
@@ -482,7 +491,7 @@ function openIntro() {
   store.set('intro', true);
   const close = (e) => e.target.closest('dialog').close();
   dialog(t('Arrastra, revisa, copia'), [
-    h('p', {}, t('Tapa los datos sensibles antes de subir un archivo a una IA. Todo pasa en tu navegador.')),
+    h('p', {}, t('Tapa los datos personales antes de compartir un archivo con una IA. Todo pasa en tu navegador.')),
     h('div', { class: 'steps' }, h('div', {}, h('strong', {}, '1. ' + t('Arrastra')), h('p', { class: 'muted' }, t('Una imagen, un PDF, o pega un texto.'))),
       h('div', {}, h('strong', {}, '2. ' + t('Revisa')), h('p', { class: 'muted' }, t('Quita la marca de lo que no deba taparse, o tapa a mano lo que falte.'))),
       h('div', {}, h('strong', {}, '3. ' + t('Copia')), h('p', { class: 'muted' }, t('Sale una copia nueva, lista para arrastrar a la IA. El original no se toca.')))),
@@ -509,11 +518,11 @@ function openVerify() {
         h('ol', { class: 'plain' },
           h('li', {}, t('Pulsa «Preparar para usar sin conexión» (descarga el lector de texto, unos 10 MB, una sola vez).')),
           h('li', {}, t('Desconecta el internet de tu equipo (modo avión).')),
-          h('li', {}, t('Carga una imagen o un PDF y anonimízalo: todo debe seguir funcionando.')),
+          h('li', {}, t('Carga una imagen o un PDF y tapa sus datos: todo debe seguir funcionando.')),
           h('li', {}, t('Opcional: abre las herramientas del navegador (F12 › Red) y mira que no haya ninguna petición a otros dominios.'))),
         h('div', { class: 'row', style: 'justify-content:flex-start' }, h('button', { class: 'btn', id: 'prep', onclick: () => prepareOffline((m) => { offlineMsg = m; const p = $('#prep-msg'); if (p) p.textContent = m; }) }, t('Preparar para usar sin conexión')), h('span', { class: 'muted', id: 'prep-msg' }, offlineMsg))),
       h('section', {}, h('h3', {}, t('Lo que esto NO demuestra')), h('p', { class: 'muted' }, t('Demuestra lo que hace esta página en tu navegador. No controla lo que hagan las extensiones que tengas instaladas ni el equipo en el que la abras. Si tu empresa lo exige, puede pedirle a sistemas que revise el código o que aloje la página dentro de la red de la empresa.'))),
-      h('p', { class: 'muted' }, `${t('Versión')} ${VERSION}`));
+      h('p', { class: 'muted' }, `Blacklime Antifaz · ${t('Versión')} ${VERSION}`));
   };
   draw();
   dialog(t('Verifica que nada sale de tu equipo'), box);
@@ -524,7 +533,10 @@ function prepareOffline(report) {
   navigator.serviceWorker.ready.then((reg) => {
     const onMsg = (e) => {
       if (!e.data || e.data.type !== 'offline-progress') return;
-      report(e.data.done === e.data.total ? t('Listo: ya puedes usarla sin conexión.') : t('Descargando… %@ de %@', e.data.done, e.data.total));
+      const fin = e.data.done === e.data.total;
+      if (!fin) report(t('Descargando… %@ de %@', e.data.done, e.data.total));
+      else if (e.data.failed > 0) report(t('No quedó lista para usar sin conexión: faltaron %@ de %@ archivos. Revisa tu conexión y vuelve a intentarlo.', e.data.failed, e.data.total));
+      else report(t('Listo: ya puedes usarla sin conexión.'));
       if (e.data.done === e.data.total) navigator.serviceWorker.removeEventListener('message', onMsg);
     };
     navigator.serviceWorker.addEventListener('message', onMsg);
@@ -544,19 +556,19 @@ function header() {
     // El logotipo lleva a la página de inicio, que está una carpeta más arriba (../): la herramienta vive en /herramienta/.
     h('a', { class: 'brand', href: '../', title: t('Volver a la página de inicio'),
       onclick: (e) => { if (hayTrabajoAbierto() && !confirm(t('¿Volver al inicio? Se cierra lo que tienes abierto; no se guarda nada.'))) e.preventDefault(); } },
-      h('img', { src: 'icons/icon-192.png', alt: '' }), 'Anonimizador'),
-    h('div', { class: 'tabs', role: 'tablist', 'aria-label': t('Qué quieres anonimizar') }, tab('files', t('Archivos')), tab('text', t('Texto')), tab('restore', t('Devolver'))),
+      h('img', { src: 'icons/favicon.svg', alt: '' }), 'Antifaz'),
+    h('div', { class: 'tabs', role: 'tablist', 'aria-label': t('Qué quieres tapar') }, tab('files', t('Archivos')), tab('text', t('Texto')), tab('restore', t('Devolver'))),
     h('span', { class: 'spacer' }),
-    h('button', { class: 'linkbtn', onclick: openVerify }, '🔒 ' + t('Verificar')),
+    h('button', { class: 'linkbtn', onclick: openVerify }, t('Verificar')),
     h('button', { class: 'linkbtn', onclick: openHelp }, t('Ayuda')),
     h('button', { class: 'linkbtn', onclick: openSettings }, t('Ajustes')));
 }
 
 function footer() {
   return h('footer', { class: 'bottom' },
-    h('span', {}, '🔒 ' + t('Todo se procesa en tu navegador; nada se sube a internet.')),
+    h('span', {}, t('Todo se procesa en tu navegador; nada se sube a internet.')),
     h('span', { class: 'strong' }, t('Puede dejar pasar algo: revisa antes de compartir.')),
-    h('span', {}, `v${VERSION}`));
+    h('span', {}, `Blacklime Antifaz v${VERSION}`));
 }
 
 function render() {
@@ -616,6 +628,6 @@ function registerWorker() {
   if (!store.get('intro', false)) setTimeout(openIntro, 300);
   registerWorker();
   checkVersion();
-  window.__anon = { S, openFile, openSample, render };       // para las pruebas en el navegador
+  window.__antifaz = { S, openFile, openSample, render };       // para las pruebas en el navegador
 })();
 window.addEventListener('pagehide', () => { stopOcr(); });

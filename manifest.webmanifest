@@ -1,7 +1,7 @@
 {
-  "name": "Anonimizador",
-  "short_name": "Anonimizador",
-  "description": "Tape datos sensibles en imágenes, PDF y texto antes de subirlos a una IA. Se procesa en su navegador.",
+  "name": "Blacklime Antifaz",
+  "short_name": "Antifaz",
+  "description": "Tapa los datos personales antes de compartir un archivo con una IA: imágenes, PDF y texto. Se procesa en su navegador.",
   "lang": "es-CO",
   "start_url": "./",
   "scope": "./",
