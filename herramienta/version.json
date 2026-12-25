@@ -1,5 +1,5 @@
 {
-  "version": "0.4.1",
+  "version": "0.4.2",
   "fecha": "2026-12-24",
-  "notas": "Mantenimiento: se quitaron piezas internas que ya nadie usaba. Nada cambia en cómo se usa."
+  "notas": "Tapa celulares, tarjetas de identidad y cédulas escritos con espacios; busca códigos QR y de barras donde el navegador puede; quita los datos del nombre de la copia, y la ayuda dice lo que no detecta"
 }

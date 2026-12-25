@@ -68,6 +68,21 @@ export async function recognizeLines(canvas, { langs = 'spa+eng', progress = nul
   return lines;
 }
 
+/** Los códigos QR y de barras de una imagen, si el navegador trae su propio lector (Chrome y Edge en Mac y Android; Firefox y Safari,
+ *  no). `null` = no se pudieron buscar: la página lo dice, nunca lo calla. No descarga nada: el lector es del navegador.
+ *  @returns {Promise<Array<{qr:boolean, text:string, rect:{x:number,y:number,w:number,h:number}}>|null>} */
+let codeReader;
+export async function findCodes(canvas) {
+  try {
+    if (codeReader === undefined) {
+      const formats = 'BarcodeDetector' in globalThis ? (await BarcodeDetector.getSupportedFormats()).filter((f) => f !== 'unknown') : [];
+      codeReader = formats.includes('qr_code') ? new BarcodeDetector({ formats }) : null;
+    }
+    if (!codeReader) return null;
+    return (await codeReader.detect(canvas)).map(({ format, rawValue, boundingBox: b }) => ({ qr: format === 'qr_code', text: rawValue || '', rect: { x: b.x, y: b.y, w: b.width, h: b.height } }));
+  } catch (e) { return null; }
+}
+
 export const linesText = (lines) => lines.map((l) => l.text).join('\n');
 
 export async function stopOcr() { if (worker) { await worker.terminate(); worker = null; workerLangs = ''; } }

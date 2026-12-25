@@ -3,8 +3,8 @@
 // Las posiciones son índices UTF-16, igual que NSRange en Mac.
 import { CONTEXTO } from './contexto-nombres.js';
 
-export const KINDS = ['email', 'phone', 'card', 'id', 'bank', 'ip', 'token', 'password', 'company', 'person', 'custom'];
-export const AUTOMATIC = ['email', 'phone', 'card', 'id', 'bank', 'ip', 'token', 'password'];
+export const KINDS = ['email', 'phone', 'card', 'id', 'bank', 'ip', 'token', 'password', 'code', 'company', 'person', 'custom'];
+export const AUTOMATIC = ['email', 'phone', 'card', 'id', 'bank', 'ip', 'token', 'password', 'code'];   // code: QR y barras, solo en imágenes y PDF (js/ocr.js, findCodes)
 export const LISTED = ['company', 'person', 'custom'];
 
 /** Nombre dentro de las etiquetas del texto pegado: igual en todos los idiomas y plataformas. */
@@ -134,11 +134,18 @@ export function idValue(s) {
   return !/^\d{4}-\d{2}-\d{2}$/.test(s);
 }
 export const phoneValue = (s) => { const n = digits(s).length; return n >= 7 && n <= 13; };
+/** Celular con separaciones: ningún dígito suelto («320.000.000 1 cuota») y no dos precios seguidos («310.50 320.75»). */
+export const mobileValue = (s) => s.split(/[^0-9]+/).filter(Boolean).every((g) => g.length >= 2) && !/^\d{3}\.\d{2} \d{3}\.\d{2}$/.test(s);
 export const accountValue = (s) => { const d = digits(s); return d.length >= 9 && d.length <= 16 && new Set(d).size > 2; };
 
 // ---------- Reglas (en orden de prioridad de empate) ----------
 
-const ID_PREFIX = String.raw`(?:\bc\.?\s?c\.?|\bc[eé]dula(?:\s+de\s+(?:ciudadan[ií]a|extranjer[ií]a))?|\bdocumento(?:\s+de\s+identidad)?|\bidentificaci[oó]n|\bn\.?i\.?t\.?|\bdni|\bnie|\brut|\brfc|\bcurp|\bcpf|\bcnpj|\bpasaporte|\bpassport|\bssn)\b`;
+const ID_PREFIX = String.raw`(?:\bc\.?\s?c\.?|\bc[eé]dula(?:\s+de\s+(?:ciudadan[ií]a|extranjer[ií]a))?|\bdocumento(?:\s+de\s+identidad)?|\bidentificaci[oó]n|\bn\.?i\.?t\.?|\bdni|\bnie|\brut|\brfc|\bcurp|\bcpf|\bcnpj|\bpasaporte|\bpassport|\bssn|\btarjeta\s+(?:de\s+)?identidad|\bt\.\s?i\.?|\bc\.\s?e\.?)\b`;
+// El valor con espacios entre los grupos («1 032 456 789») o con apóstrofo de los millones («1'032.456.789»).
+const ID_GROUPS = String.raw`\d{1,4}[ '’]\d{3}(?:[ '’.]\d{3}){1,2}(?: ?- ?[\dK]{1,2})?(?!\w)`;
+// Celular colombiano: 300–324, 350 o 351 y siete dígitos más, con cualquier separación de espacio, punto o guion.
+const MOBILE_PREFIX = String.raw`3(?:0\d|1\d|2[0-4]|5[01])`;
+const MOBILE_REST = String.raw`(?:(?: ?[.\-–] ?| )?\d){7}(?!\d)`;
 const PHONE_WORD = String.raw`\b(?:tel[eé]fono|tel|fijo|cel|celular|m[oó]vil|movil|whatsapp|wpp|phone|telefone)\b`;
 const ACCOUNT_WORD = String.raw`\b(?:cuenta|cta|ahorros|corriente|account|conta)\b`;
 
@@ -165,7 +172,9 @@ const RULES = [
   rule('bank', String.raw`\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b`, { validate: iban }),
   rule('bank', String.raw`(?<!\d)\d{18}(?!\d)`, { validate: clabe }),
   rule('bank', ACCOUNT_WORD + String.raw`[^\d\n]{0,25}?(\d[\d\- ]{7,22}\d)(?![\d])`, { group: 1, ci: true, validate: accountValue }),
-  rule('id', ID_PREFIX + String.raw`[\s:.#]{0,4}(?:(?:n[°ºo]|nro|n[uú]mero|n)\.?[\s:#]{0,3})?([A-Z0-9][A-Z0-9.\-]{4,}[A-Z0-9])`, { group: 1, ci: true, validate: idValue }),
+  rule('id', ID_PREFIX + String.raw`[\s:.#]{0,4}(?:(?:n[°ºo]|nro|n[uú]mero|n)\.?[\s:#]{0,3})?(` + ID_GROUPS + String.raw`|[A-Z0-9][A-Z0-9.\-]{4,}[A-Z0-9])`, { group: 1, ci: true, validate: idValue }),
+  rule('id', String.raw`(?<!\w)TI[\s:.#]{0,4}(?:(?:N[°ºo]|Nro|[Nn][uú]mero)\.?[\s:#]{0,3})?(\d{1,2}(?:[ .]?\d{3}){3})(?!\w)`, { group: 1 }),
+  rule('id', String.raw`(?<!\w)C\.? ?E\.?[\s:.#]{0,4}(?:(?:N[°ºo]|Nro|[Nn][uú]mero)\.?[\s:#]{0,3})?((?:\d[ .]?)?\d{3}[ .]?\d{3})(?!\w)`, { group: 1 }),
   rule('id', String.raw`(?<![\d.\-])\d{1,3}(?:\.\d{3}){2}-\d(?![\d])`, { validate: nit }),
   rule('id', String.raw`(?<![\d.\-])\d{9,10}-\d(?![\d])`, { validate: nit }),
   rule('id', String.raw`(?<![\d.\-])\d{3}\.\d{3}\.\d{3}-\d{2}(?![\d])`, { validate: cpf }),
@@ -178,6 +187,8 @@ const RULES = [
   rule('ip', String.raw`(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\d|\.\d)`),
   rule('phone', String.raw`(?<![\w+])(?:\+|00)57[\s.\-]?3\d{2}[\s.\-]?\d{3}[\s.\-]?\d{4}(?!\d)`),
   rule('phone', String.raw`(?<![\w.\-+])3(?:0\d|1\d|2[0-4]|5[01])\d{7}(?![\d])`),
+  rule('phone', String.raw`(?<![\w+])\(?(?:\+|00)57\)?(?: ?[.\-–] ?| )?\(?` + MOBILE_PREFIX + String.raw`\)?` + MOBILE_REST, { validate: mobileValue }),
+  rule('phone', String.raw`(?<![\w.\-+])\(?` + MOBILE_PREFIX + String.raw`\)?` + MOBILE_REST, { validate: mobileValue }),
   rule('phone', String.raw`(?<![\w+])\(?60[1-8]\)?[\s.\-]?\d{3}[\s.\-]?\d{4}(?![\d])`),
   rule('phone', PHONE_WORD + String.raw`\.?\s*[:#]?\s*(?:n[°ºo]?\.?\s*)?(\+?\d[\d\s.\-()]{5,18}\d)`, { group: 1, ci: true, validate: phoneValue }),
   rule('phone', String.raw`(?<![\w.])(?<!\d[\s.\-])(?:\+\d{1,3}[\s.\-]?)?(?:\(\d{2,4}\)[\s.\-]?|\d{2,4}[\s.\-])\d{3,5}[\s.\-]\d{3,4}(?!\w)(?![\s.\-]\d)`,
@@ -396,4 +407,20 @@ export class Placeholders {
     });
     return { text: out, restored, unknown };
   }
+}
+
+/** El nombre de la copia sin los datos que traiga («Cedula 1032456789 Ana Prueba» → «Cedula»), o null si no trae ninguno. El original
+ *  no se renombra. Puerto de Mac/…/Core/OutputName.swift: en un nombre «_» y «-» separan palabras, pero las reglas los leen como parte de
+ *  una; se mira con el primero como espacio y otra vez con los dos (un signo por un espacio: las posiciones valen en el nombre). */
+export function cleanName(name, cfg = {}) {
+  const text = name.normalize('NFC');
+  const hidden = new Array(text.length).fill(false);
+  for (const signs of [/_/g, /[_-]/g]) for (const m of find(text.replace(signs, ' '), cfg)) hidden.fill(true, m.start, m.end);
+  if (!hidden.includes(true)) return null;
+  const kept = []; let part = '';
+  for (let i = 0; i <= text.length; i++) {
+    if (i < text.length && !hidden[i]) part += text[i];
+    else if (part) { kept.push(part.replace(/^[ _\-.,;:()[\]{}]+|[ _\-.,;:()[\]{}]+$/g, '')); part = ''; }
+  }
+  return kept.filter(Boolean).join([' ', '_', '-'].find((c) => text.includes(c)) ?? ' ') || 'archivo';
 }

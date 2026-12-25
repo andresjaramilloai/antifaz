@@ -81,6 +81,9 @@ progress { width: min(420px, 80vw); height: 10px; }
 .item .hint { font-family: var(--mono); font-size: 13px; }
 .item .kind { font-size: 12px; color: var(--muted); }
 .warnline { color: var(--warn); font-size: 13px; }
+.cleanname { display: flex; flex-direction: column; gap: 4px; }
+.cleanname .warnline { margin: 0; }
+.cleanname span { overflow-wrap: anywhere; }
 
 .result { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 28px; text-align: center; }
 .result h1 { margin: 0; font-size: 24px; }

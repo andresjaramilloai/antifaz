@@ -167,6 +167,9 @@ export function findingsFromLines(lines, settings, page = 0) {
   return out.filter((f) => !reemplazados.has(f)).map(({ _l, _a, _b, _l2, _a2, _b2, _t, ...f }) => f);
 }
 
+/** Un hallazgo por cada código QR o de barras (los da `findCodes`), marcado de fábrica como lo demás. */
+export const codeFindings = (codes, page = 0) => codes.map((c) => ({ id: nextId++, kind: 'code', qr: c.qr, text: c.text, hint: '', rect: c.rect, page, enabled: true, manual: false }));
+
 export function manualFinding(rect, page) {
   return { id: nextId++, kind: 'custom', text: '', hint: '', rect, page, enabled: true, manual: true };
 }
