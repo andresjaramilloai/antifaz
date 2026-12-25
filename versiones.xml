@@ -1,0 +1,26 @@
+<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>Antifaz</title>
+        <sparkle:bundleIdentifier>ai.andresjaramillo.antifaz</sparkle:bundleIdentifier>
+        <item>
+            <title>0.9.4</title>
+            <pubDate>Thu, 24 Dec 2026 16:04:08 -0500</pubDate>
+            <link>https://andresjaramilloai.github.io/antifaz/</link>
+            <sparkle:version>202612241603</sparkle:version>
+            <sparkle:shortVersionString>0.9.4</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[## 0.9.4 beta
+
+- Primera beta de la app para Mac.
+- Avisa cuando hay una versión nueva y se actualiza con su permiso.
+]]></description>
+            <enclosure url="https://github.com/andresjaramilloai/antifaz/releases/download/v0.9.4/Antifaz-0.9.4.dmg" length="1624135" type="application/octet-stream" sparkle:edSignature="6MUNGGHFoLc7Tk8rovxCY3qEouHy2vUyohLdD62m6WDdjKg9dzySI4fZFu+Wh6DEjnVTk2i4NbPIoPT3vdU4CQ=="></enclosure>
+        </item>
+    </channel>
+</rss><!-- sparkle-signatures:
+edSignature: Psw/K+EzGpooM8NWrvlz7r3H0i5xqXA83V/I+UshuROi3SmZmHvPG2JGRgFU2x7xHNif+llCAHuF260l1O8kBw==
+length: 1492
+-->
