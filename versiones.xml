@@ -5,14 +5,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Antifaz</title>
         <sparkle:bundleIdentifier>ai.andresjaramillo.antifaz</sparkle:bundleIdentifier>
         <item>
-            <title>0.8.8</title>
-            <pubDate>Mon, 28 Dec 2026 08:21:18 -0500</pubDate>
+            <title>0.8.9</title>
+            <pubDate>Mon, 28 Dec 2026 12:46:44 -0500</pubDate>
             <link>https://andresjaramilloai.github.io/antifaz/</link>
-            <sparkle:version>202612280821</sparkle:version>
-            <sparkle:shortVersionString>0.8.8</sparkle:shortVersionString>
+            <sparkle:version>202612281246</sparkle:version>
+            <sparkle:shortVersionString>0.8.9</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[## 0.8.8 beta
+            <description sparkle:format="markdown"><![CDATA[## 0.8.9 beta
+
+- En un video que se desplaza, los datos quedan cubiertos durante todo el recorrido.
+- Si ya tapó un video con la 0.8.8, haga la copia otra vez: un dato podía alcanzar a verse un instante.
+
+## 0.8.8 beta
 
 - Primera versión beta para todos.
 - Busca datos privados en imágenes, PDF, videos y textos.
@@ -23,10 +28,10 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - En español, inglés y portugués.
 - Avisa cuando hay una versión nueva y se actualiza con su permiso.
 ]]></description>
-            <enclosure url="https://github.com/andresjaramilloai/antifaz/releases/download/v0.8.8/Antifaz-0.8.8.dmg" length="1707623" type="application/octet-stream" sparkle:edSignature="47jTca5zbom1R93e76EcuzN3IBlrtfHLgb3aV4ef4Mi54SQwgHPK0apiBhppTtT1lOJNwGJMyBs11J/gDjlpCg=="></enclosure>
+            <enclosure url="https://github.com/andresjaramilloai/antifaz/releases/download/v0.8.9/Antifaz-0.8.9.dmg" length="1757286" type="application/octet-stream" sparkle:edSignature="FHiemaIse9o3W5Lq8dWpbM4+N29ZSzKPt0F8aVWhRTEousNRrdTb5OUSOl/9TDg3eHl+EtejxwmlTAybXMn6AQ=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: vqes6KXTJ58gK75btJUxbPhSPlS4t+qcKQizdZxDHJX0starB03Id5TkbOLTNADKGAMr2zJ+89pxYsoxzp8jDQ==
-length: 1910
+edSignature: xmKfRiWZx85b31/UiRmTtrZYk36iw+3jLqv1P97epuokucU9HTj4ioLjaTCmuHqWiKPN0cCsvOijENhqh5jpAA==
+length: 2117
 -->
