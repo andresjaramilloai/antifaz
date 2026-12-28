@@ -77,10 +77,16 @@ progress { width: min(420px, 80vw); height: 10px; }
 .list + .spacer { flex: 0 0 0; } /* con lista, ella ocupa todo el espacio libre (antes se lo repartía con el espaciador) */
 .item { display: flex; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
 .item:hover, .item.sel { background: color-mix(in srgb, var(--sel) 14%, transparent); }
-.item input { width: 18px; height: 18px; }
+.item input { width: 18px; height: 18px; flex: none; }
 .item .hint { font-family: var(--mono); font-size: 13px; }
 .item .kind { font-size: 12px; color: var(--muted); }
 .warnline { color: var(--warn); font-size: 13px; }
+.tight { margin: 0; }
+.seg.how { align-self: flex-start; }
+.seg.how button { padding: 7px 18px; }
+/* La etiqueta de «Disfrazar»: el color de fondo es el del dueño (js/disguise.js); la letra, siempre blanca. */
+select.tagsel { appearance: none; -webkit-appearance: none; border: 0; border-radius: 5px; padding: 5px 9px; color: #fff; font-size: 12px; font-weight: 600; max-width: 150px; min-height: 28px; text-overflow: ellipsis; cursor: pointer; field-sizing: content; }
+select.tagsel option, select.tagsel optgroup { background: var(--panel); color: var(--ink); font-weight: 400; }
 .cleanname { display: flex; flex-direction: column; gap: 4px; }
 .cleanname .warnline { margin: 0; }
 .cleanname span { overflow-wrap: anywhere; }

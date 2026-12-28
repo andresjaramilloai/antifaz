@@ -8,43 +8,131 @@ const MAX_SIDE = 4200;
 export const MAX_PAGES = 40;                      // más páginas pesan demasiado para el navegador: la app de Mac no tiene este tope
 const dpiFor = (pages) => (pages > 20 ? 150 : DPI);   // PDF largos: menos resolución para no agotar la memoria
 
-function lib() {
-  if (typeof pdfjsLib === 'undefined') throw new Error('No se cargó el lector de PDF.');
-  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.js', import.meta.url).href;
-  return pdfjsLib;
+const aqui = (p) => new URL(`../${p}`, import.meta.url).href;
+let cargado = null;
+// El lector se carga con el primer PDF: si un navegador antiguo no puede con él, las imágenes y el texto siguen funcionando.
+async function lib() {
+  cargado ??= import('../vendor/pdfjs/pdf.min.mjs').then((L) => { L.GlobalWorkerOptions.workerSrc = aqui('js/lector-pdf.js'); return L; });
+  try { return await cargado; } catch (e) { cargado = null; throw e; }
+}
+
+/** Abre un PDF. `avisos` junta lo que el lector va anotando mientras lee (ver lector-avisos.js); `cerrar` suelta la memoria. */
+async function abrir(data) {
+  const L = await lib();
+  const worker = new L.PDFWorker();
+  const avisos = [];
+  const oir = (e) => { const a = e.detail || (e.data && e.data.antifazAviso); if (a) avisos.push(a); };
+  addEventListener('antifaz-aviso', oir);
+  await worker.promise;
+  worker.port.addEventListener('message', oir);
+  const cerrar = async () => { removeEventListener('antifaz-aviso', oir); try { await tarea.destroy(); } finally { worker.destroy(); } };
+  const tarea = L.getDocument({ data: new Uint8Array(data), worker, enableXfa: false,
+    wasmUrl: aqui('vendor/pdfjs/wasm/'), iccUrl: aqui('vendor/pdfjs/iccs/'), cMapUrl: aqui('vendor/pdfjs/cmaps/'), standardFontDataUrl: aqui('vendor/pdfjs/standard_fonts/') });
+  try { return { doc: await tarea.promise, avisos, cerrar }; } catch (e) { await cerrar(); throw e; }
 }
 
 export class PdfError extends Error { constructor(code, msg) { super(msg); this.code = code; } }
 
-/** @returns {Promise<{pages: HTMLCanvasElement[], sizes: Array<{w:number,h:number}>}>} tamaños en puntos PDF tal como se ven (rotación aplicada) */
-export async function rasterize(data, onPage = null) {
-  const L = lib();
-  let doc;
-  try { doc = await L.getDocument({ data: new Uint8Array(data), isEvalSupported: false, enableXfa: false }).promise; }
+const MIN_PT = 3;   // el formato PDF no permite páginas de menos de 3 puntos por lado: saldrían como una mancha ilegible
+const FALTA = /Unable to decode|ignoring XObject|Image dimensions are missing|Image exceeded/;
+const SIN_LECTOR = /#getJsInstance/;   // no se pudo cargar el lector de esa clase de imagen: no es culpa del PDF
+
+/** ¿Quedó alguna imagen de la página sin abrir? Una que se repite en varias páginas falla una sola vez: después llega vacía. */
+async function faltaImagen(page) {
+  const vacias = (objs) => [...objs].filter(([id, dato]) => dato === null && id.includes('img_')).map(([id]) => id);
+  if (vacias(page.objs).length) return true;
+  const comunes = new Set(vacias(page.commonObjs));
+  return comunes.size > 0 && (await page.getOperatorList()).argsArray.some((a) => a && comunes.has(a[0]));
+}
+
+/** Cuántas páginas trae el PDF. Si topa con una que no está en el archivo, el lector deja de contar ahí y las siguientes desaparecerían
+ *  sin aviso: entonces vale el número que anuncia el propio PDF, y las que no se alcanzan a leer se tratan como dañadas. */
+async function contar(pdf) {
+  const n = pdf.doc.numPages;
+  const anunciadas = Number(pdf.avisos.map((a) => /invalid \/Pages tree \/Count: (\d+)/.exec(a)).filter(Boolean).at(-1)?.[1]);
+  if (!(anunciadas > n)) return n;
+  const cortado = await pdf.doc.getPage(n).then(() => false, () => true);
+  return cortado ? anunciadas : n;
+}
+
+/** Una página dibujada, o `null` si el PDF la trae dañada. */
+async function dibujar(pdf, i, dpi) {
+  let page;
+  const desde = pdf.avisos.length;
+  if (i > pdf.doc.numPages) return null;
+  try {
+    page = await pdf.doc.getPage(i);
+    const base = page.getViewport({ scale: 1 });
+    if (!(Math.min(base.width, base.height) >= MIN_PT) || !Number.isFinite(base.width + base.height)) return null;
+    const vp = page.getViewport({ scale: Math.min(dpi / 72, MAX_SIDE / Math.max(base.width, base.height)) });
+    const c = lienzo(vp.width, vp.height);
+    await page.render({ canvas: c, viewport: vp }).promise;
+    const nuevos = pdf.avisos.slice(desde);
+    if (nuevos.some((a) => SIN_LECTOR.test(a))) throw new PdfError('reader', 'No se cargó el lector de imágenes del PDF.');
+    if (nuevos.some((a) => FALTA.test(a)) || await faltaImagen(page)) return null;
+    return { canvas: c, size: { w: base.width, h: base.height } };
+  } catch (e) {
+    if (e instanceof PdfError) throw e;
+    console.warn(`página ${i}:`, e);
+    return null;
+  } finally { if (page) page.cleanup(); }
+}
+
+function lienzo(w, h) {
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  return c;
+}
+
+/** La hoja que va en lugar de una página dañada y lo dice. */
+function hojaEnBlanco(texto, size, dpi) {
+  const escala = Math.min(dpi / 72, MAX_SIDE / Math.max(size.w, size.h));
+  const c = lienzo(size.w * escala, size.h * escala);
+  const ctx = c.getContext('2d');
+  const letra = Math.max(6, Math.round(Math.min(c.width, c.height) / 32));
+  ctx.fillStyle = '#000'; ctx.font = `${letra}px Helvetica, Arial, sans-serif`; ctx.textAlign = 'center';
+  const lineas = [''];
+  for (const p of texto.split(' ')) {
+    const junta = `${lineas.at(-1)} ${p}`.trim();
+    if (ctx.measureText(junta).width > c.width * 0.8 && lineas.at(-1)) lineas.push(p); else lineas[lineas.length - 1] = junta;
+  }
+  lineas.forEach((l, n) => ctx.fillText(l, c.width / 2, c.height * 0.4 + n * letra * 1.5));
+  return c;
+}
+
+const TEXTO_HOJA = (n) => `Página ${n}: no se pudo leer. El PDF original la trae dañada.`;
+
+/** Cada página como imagen. `missing` son las que el PDF trae dañadas (desde 0): en su lugar va una hoja en blanco que lo dice, para que
+ *  la cuenta de páginas no cambie y ninguna desaparezca sin aviso. `textoHoja(n)` da el texto de esa hoja en el idioma de la página.
+ *  @returns {Promise<{pages: HTMLCanvasElement[], sizes: Array<{w:number,h:number}>, missing: number[]}>} tamaños en puntos PDF tal como se ven (rotación aplicada) */
+export async function rasterize(data, textoHoja = TEXTO_HOJA) {
+  let pdf;
+  try { pdf = await abrir(data); }
   catch (e) {
     if (e && e.name === 'PasswordException') throw new PdfError('locked', 'El PDF tiene contraseña.');
-    throw new PdfError('unreadable', 'No se pudo abrir el PDF.');
+    if (e && ['InvalidPDFException', 'FormatError', 'UnknownErrorException'].includes(e.name)) throw new PdfError('unreadable', 'No se pudo abrir el PDF.');
+    throw e;
   }
-  if (doc.numPages < 1) throw new PdfError('empty', 'El PDF no tiene páginas.');
-  if (doc.numPages > MAX_PAGES) { await doc.destroy(); throw new PdfError('tooMany', `El PDF tiene ${doc.numPages} páginas.`); }
-  const dpi = dpiFor(doc.numPages);
-  const pages = []; const sizes = [];
-  for (let i = 1; i <= doc.numPages; i++) {
-    const page = await doc.getPage(i);
-    const base = page.getViewport({ scale: 1 });
-    const scale = Math.min(dpi / 72, MAX_SIDE / Math.max(base.width, base.height));
-    const vp = page.getViewport({ scale });
-    const c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round(vp.width)); c.height = Math.max(1, Math.round(vp.height));
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-    await page.render({ canvasContext: ctx, viewport: vp }).promise;
-    pages.push(c); sizes.push({ w: base.width, h: base.height });
-    page.cleanup();
-    if (onPage) onPage(i, doc.numPages);
-  }
-  await doc.destroy();
-  return { pages, sizes };
+  try {
+    const n = await contar(pdf);
+    if (n < 1) throw new PdfError('empty', 'El PDF no tiene páginas.');
+    if (n > MAX_PAGES) throw new PdfError('tooMany', `El PDF tiene ${n} páginas.`);
+    const dpi = dpiFor(n);
+    const leidas = [];
+    for (let i = 1; i <= n; i++) leidas.push(await dibujar(pdf, i, dpi));
+    const sana = leidas.find(Boolean);
+    if (!sana) throw new PdfError('damaged', 'Todas las páginas del PDF están dañadas.');
+    const pages = []; const sizes = []; const missing = [];
+    leidas.forEach((p, i) => {
+      // La hoja toma el tamaño de la página de al lado.
+      const size = p ? p.size : sizes.at(-1) || sana.size;
+      if (!p) missing.push(i);
+      pages.push(p ? p.canvas : hojaEnBlanco(textoHoja(i + 1), size, dpi)); sizes.push(size);
+    });
+    return { pages, sizes, missing };
+  } finally { await pdf.cerrar(); }
 }
 
 const enc = new TextEncoder();
@@ -91,9 +179,9 @@ export async function pdfFromCanvases(canvases, sizes, quality = 0.85) {
 
 /** Todo el texto que se puede extraer de un PDF (para pruebas). */
 export async function extractText(bytes) {
-  const doc = await lib().getDocument({ data: new Uint8Array(bytes) }).promise;
+  const pdf = await abrir(bytes);
   let out = '';
-  for (let i = 1; i <= doc.numPages; i++) { const t = await (await doc.getPage(i)).getTextContent(); out += t.items.map((x) => x.str).join(' ') + '\n'; }
-  await doc.destroy();
+  for (let i = 1; i <= pdf.doc.numPages; i++) { const t = await (await pdf.doc.getPage(i)).getTextContent(); out += t.items.map((x) => x.str).join(' ') + '\n'; }
+  await pdf.cerrar();
   return out;
 }

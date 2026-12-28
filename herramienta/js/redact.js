@@ -29,6 +29,22 @@ export function rectOf(start, end, line) {
 let nextId = 1;
 const R = CONTEXTO.renglones;
 const abajo = (r) => r.y + r.h;
+/** Un espacio de columna o de celda entre dos palabras seguidas de un renglón de alto `h`, no el de una frase. */
+export const isGap = (a, b, h) => b.rect.x - (a.rect.x + a.rect.w) > 2.5 * h;
+/** Dos firmas una al lado de la otra («Laura Mejía        Carlos Rojas») salen como un solo nombre: se parte en el hueco si a cada lado
+ *  quedan dos palabras o más («Ana» y «Torres» en celdas aparte siguen siendo una persona). Se tapa lo mismo. */
+function separarNombres(f, lines) {
+  if (f.kind !== 'person' || f._t || f._l2 != null) return [f];
+  const line = lines[f._l]; const grupos = [[]]; let pos = 0; let previa = null;
+  for (const w of line.words) {
+    const ini = Math.max(pos, f._a); const fin = Math.min(pos + w.text.length, f._b); pos += w.text.length + 1;
+    if (fin <= ini) continue;
+    if (previa && isGap(previa, w, Math.min(line.rect.h, 2 * w.rect.h))) grupos.push([]);
+    grupos[grupos.length - 1].push([ini, fin]); previa = w;
+  }
+  if (grupos.length < 2 || grupos.some((g) => g.length < 2)) return [f];
+  return grupos.map((g) => { const a = g[0][0]; const b = g[g.length - 1][1]; const text = line.text.slice(a, b); return { ...f, id: nextId++, text, hint: hint(text), rect: rectOf(a, b, line) }; });
+}
 /** Cuántos renglones del mismo párrafo se unen como mucho para buscar un dato que cruza varios saltos. */
 const MAX_CADENA = 8;
 
@@ -164,7 +180,7 @@ export function findingsFromLines(lines, settings, page = 0) {
       out.push({ id: nextId++, kind: m.kind, text, hint: hint(text), rect: cajas[0], more: cajas.slice(1), page, enabled: true, manual: false, _l: t[0].l, _a: t[0].a, _b: t[0].b, _t: t });
     }
   });
-  return out.filter((f) => !reemplazados.has(f)).map(({ _l, _a, _b, _l2, _a2, _b2, _t, ...f }) => f);
+  return out.filter((f) => !reemplazados.has(f)).flatMap((f) => separarNombres(f, lines)).map(({ _l, _a, _b, _l2, _a2, _b2, _t, ...f }) => f);
 }
 
 /** Un hallazgo por cada código QR o de barras (los da `findCodes`), marcado de fábrica como lo demás. */

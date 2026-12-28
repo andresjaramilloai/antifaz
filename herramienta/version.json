@@ -1,5 +1,5 @@
 {
-  "version": "0.4.2",
-  "fecha": "2026-12-24",
-  "notas": "Tapa celulares, tarjetas de identidad y cédulas escritos con espacios; busca códigos QR y de barras donde el navegador puede; quita los datos del nombre de la copia, y la ayuda dice lo que no detecta"
+  "version": "0.8.3",
+  "fecha": "2026-12-28",
+  "notas": "Disfrazar: en imágenes y PDF, cada dato se puede cambiar por una etiqueta con un color por dueño. Además, encuentra más correos y avisa si un PDF trae páginas dañadas"
 }

@@ -195,9 +195,27 @@ const RULES = [
     { validate: (s) => { const n = digits(s).length; return n >= 9 && n <= 14; } }),
 ];
 
-/** Solo para texto leído por OCR: Tesseract a veces lee la «@» como Q, ©, ® o &, con espacios alrededor («maria.lopez Q example.com»).
- *  Se exige que la parte local tenga un punto, guion bajo o dígito y que el dominio acabe en un TLD conocido, para no tapar de más. */
-const OCR_EMAIL = rule('email', String.raw`[A-Za-z0-9_%+\-]*[._0-9][A-Za-z0-9._%+\-]* ?[@Q©®&] ?[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.(?:com|net|org|edu|gov|co|io|ai|app|dev|info|biz|mx|es|br|ar|cl|pe|us|uk|de|fr|it|pt)\b`);
+// ---------- Correos en texto leído de una imagen ----------
+// Tesseract confunde mucho la «@»: sale como Q, QC, (Q, €, C…, a veces suelta entre espacios y a veces pegada, y casi nunca igual. Estas
+// reglas solo se usan con lo que lee el lector (nunca con el texto pegado) y siempre exigen un dominio con terminación conocida.
+const FINAL = String.raw`(?:com|net|org|edu|gov|gob|co|io|ai|app|dev|info|biz|online|shop|store|site|mx|es|br|ar|cl|pe|ec|ve|uy|py|bo|cr|gt|hn|sv|ni|us|uk|de|fr|it|pt|eu)\b(?!\.?[A-Za-z0-9])`;
+const DOMINIO = String.raw`[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.` + FINAL;
+// Lo que va antes de la arroba. El lector también lo parte: «ana_ maria», «lucia _rios», «laura. mejia», «persona 1».
+const USUARIO = String.raw`(?<![A-Za-z0-9._%+\-])(?:[a-z][A-Za-z0-9.%+\-]*(?:[_.] | (?=_)))?[A-Za-z0-9._%+\-]*[A-Za-z][A-Za-z0-9._%+\-]*(?: \d{1,3})?`;
+// Donde es evidente que sigue un correo vale también lo dudoso: sin nada en lugar de la arroba, o con una letra cualquiera pegada.
+const TRAS_ROTULO = String.raw`(?!www\.|https?:)(?:[^\s<>]*[A-Za-z0-9_.](?:(?<=[_.]) [^\s<>]+| \d{1,3})?(?: ?(?!(?:en|de|por|y|o|a|la|el|con|es|in|on|at|or|is|em|no|na|ou) )[^\s\w<>]{0,2}[A-Za-z0-9]{0,2}[^\s\w<>]? ?)?)?` + DOMINIO;
+const OCR_EMAIL = [
+  // La arroba salió bien, pero el dominio quedó partido: «hotelsol. com», «out look. com».
+  rule('email', USUARIO + String.raw` ?@ ?[A-Za-z0-9\-]+(?: [a-z0-9\-]+)?(?:\. ?[A-Za-z0-9\-]+)*\. ?` + FINAL),
+  rule('email', USUARIO + String.raw` ?(?:[@€©®]|\([A-Z0-9/)]{1,2}|[A-Z]?Q[A-Z]?) ?` + DOMINIO + String.raw`(?!\))`),
+  rule('email', String.raw`[A-Za-z0-9_%+\-]*[._0-9][A-Za-z0-9._%+\-]* ?& ?` + DOMINIO),
+  rule('email', String.raw`(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]*[A-Za-z][A-Za-z0-9._%+\-]{2,} [A-Z] ` + DOMINIO),
+  rule('email', String.raw`(?<![\p{L}\p{N}])(?:contacto|correo(?: electr[oó]nico)?|e-?mail|mail)\s*[:=]\s*(` + TRAS_ROTULO + ')', { group: 1, ci: true, u: true }),
+  rule('email', String.raw`(?<![\p{L}\p{N}])(?:escr[ií]b(?:e|a|an|ir|eme|enos|anos|anme)|escreva|write) (?:a|al|para|to)\s+(` + TRAS_ROTULO + ')', { group: 1, ci: true, u: true }),
+  rule('email', String.raw`<\s?(` + TRAS_ROTULO + String.raw`)(?=\s?[>)\]]|$)`, { group: 1 }),
+  // Pegado del todo: «carlosegmail.com». «mail.yahoo.com» no: ahí el punto dice que es una dirección de internet.
+  rule('email', String.raw`(?<![A-Za-z0-9._%+\-/])(?!www\.)(?:[a-z][a-z0-9]* (?=_))?[A-Za-z0-9._\-]*[A-Za-z0-9_](?:gmail|hotmail|outlook|yahoo|icloud)\.(?:com|es|co)\b`),
+];
 
 // ---------- Lista propia: sin mayúsculas ni tildes, solo palabras completas ----------
 
@@ -257,7 +275,7 @@ const NO_NOMBRES = new Set(CONTEXTO.noNombres);
 const NOMBRES_DE_PILA = new Set(CONTEXTO.nombresDePila);
 const LUGARES = new Set(CONTEXTO.lugares);
 const SEPARAN = new Set(CONTEXTO.conectoresQueSeparan);
-const plegar = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+export const plegar = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 /** Las palabras de `text[ini, fin)` (separadas por espacios) y qué son: n = nombre, c = conector, i = inicial («M.»), x = no es nombre. */
 function palabras(text, ini, fin) {
@@ -352,7 +370,7 @@ export function find(text, { terms = [], kinds = null, ocr = false } = {}) {
   text = comoEspacios(text);
   const want = (k) => !kinds || kinds.has(k);
   const candidates = [];
-  (ocr ? [...RULES, OCR_EMAIL] : RULES).forEach((r, order) => {
+  (ocr ? [...RULES, ...OCR_EMAIL] : RULES).forEach((r, order) => {
     if (!want(r.kind)) return;
     r.re.lastIndex = 0;
     for (const m of text.matchAll(r.re)) {
@@ -379,6 +397,16 @@ export function find(text, { terms = [], kinds = null, ocr = false } = {}) {
 /** "ma•••": suficiente para reconocerlo en una lista, no para leerlo. */
 export const hint = (s) => s.slice(0, 2) + '•••';
 
+/** Las palabras de «Disfrazar» (js/disguise.js) y su forma corta. Iguales en todos los idiomas y en la app de Mac. */
+export const WORDS = {
+  client: ['CLIENTE', 'CLI'], company: ['EMPRESA', 'EMP'], cedula: ['CÉDULA', 'C.C.'], nit: ['NIT', 'NIT'], document: ['DOCUMENTO', 'DOC'], phone: ['TELÉFONO', 'TEL'], email: ['CORREO', 'COR'],
+  address: ['DIRECCIÓN', 'DIR'], card: ['TARJETA', 'TARJ'], bank: ['CUENTA', 'CTA'], ip: ['IP', 'IP'], token: ['CLAVE', 'CLV'], password: ['CONTRASEÑA', 'CONTR'], code: ['CÓDIGO', 'CÓD'], datum: ['DATO', 'DATO'],
+};
+const plainLabel = (s) => plegar(s).split(/\s+/).filter(Boolean).join(' ');
+// De una imagen, la IA copia las etiquetas sin corchetes («Cliente 1», «telefono 1A»), con o sin tildes.
+const SIN_TILDE = { É: '[EÉ]', Í: '[IÍ]', Ó: '[OÓ]', Ñ: '[NÑ]', '.': '\\.' };
+const FILE_LABEL = new RegExp(`(?<![\\p{L}\\p{N}])(?:${[...new Set(Object.values(WORDS).flat())].sort((a, b) => b.length - a.length).map((w) => w.replace(/[ÉÍÓÑ.]/g, (x) => SIN_TILDE[x])).join('|')})\\s+(?:SIN\\s+ASIGNAR\\s+|\\?\\s*)?\\d+[A-Z]{0,2}(?![\\p{L}\\p{N}])`, 'giu');
+
 /** Etiquetas estables del texto pegado ([CORREO 1]); la tabla solo vive en memoria. */
 export class Placeholders {
   constructor() { this.forget(); }
@@ -393,19 +421,25 @@ export class Placeholders {
     this.originals.set(`${MARKER[kind]} ${n}`, text);
     return t;
   }
-  get size() { return this.tags.size; }
-  forget() { this.tags = new Map(); this.counts = {}; this.originals = new Map(); }
+  get size() { return this.tags.size + new Set(this.file.values()).size; }
+  forget() { this.tags = new Map(); this.counts = {}; this.originals = new Map(); this.file = new Map(); }
+  /** Las etiquetas del último archivo disfrazado. Van aparte: «CORREO 1» puede ser una cosa en un texto pegado y otra en un archivo. */
+  rememberFile(labels) { this.file = new Map([...labels].map(([l, v]) => [plainLabel(l), v])); }
   /** Devuelve los datos reales a un texto con etiquetas (ignora mayúsculas y espacios); las desconocidas se dejan y se cuentan. */
   restore(text) {
     const markers = new Set(Object.values(MARKER));
     let restored = 0; let unknown = 0;
     const out = text.replace(/\[\s*([A-Za-zÁÉÍÓÚÑáéíóúñ]+)\s+(\d+)\s*\]/g, (whole, name, num) => {
       const key = `${name.toUpperCase()} ${num}`;
-      if (this.originals.has(key)) { restored++; return this.originals.get(key); }
+      const original = this.originals.get(key) ?? this.file.get(plainLabel(key));
+      if (original != null) { restored++; return original; }
       if (markers.has(name.toUpperCase())) unknown++;
       return whole;
     });
-    return { text: out, restored, unknown };
+    if (!this.file.size) return { text: out, restored, unknown };
+    const all = out.replace(/\[([^\][]{1,40})\]/g, (whole, inner) => { const v = this.file.get(plainLabel(inner)); if (v == null) return whole; restored++; return v; })
+      .replace(FILE_LABEL, (label) => { const v = this.file.get(plainLabel(label)); if (v == null) return label; restored++; return v; });
+    return { text: all, restored, unknown };
   }
 }
 

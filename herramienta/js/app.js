@@ -1,10 +1,11 @@
 // Antifaz web (Blacklime Antifaz) — la interfaz. Todo se procesa en este navegador: no hay servidor que reciba archivos.
 import { t, detect, setLang, getLang } from './i18n.js';
-import { find, cleanName, AUTOMATIC, LISTED, Placeholders } from './rules.js';
+import { find, cleanName, AUTOMATIC, LISTED, Placeholders, WORDS } from './rules.js';
 import { recognizeLines, findCodes, langsFor, stopOcr } from './ocr.js';
 import { findingsFromLines, codeFindings, manualFinding, redactedCanvas, encode, loadImage } from './redact.js';
+import { planOf, originals, disguisedCanvas, colorOf, wordOf, ownerWord } from './disguise.js';
 import { rasterize, pdfFromCanvases, PdfError, MAX_PAGES } from './pdfio.js';
-import { VERSION } from './version.js';
+import { VERSION, VISIBLE_VERSION } from './version.js';
 
 // ---------- utilidades ----------
 
@@ -32,6 +33,8 @@ function toast(msg) {
 const store = {
   get(k, d) { try { const v = localStorage.getItem('antifaz.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('antifaz.' + k, JSON.stringify(v)); } catch (e) { /* sin almacenamiento: queda en memoria */ } },
+  // Solo lo de esta página: en la misma dirección guardan sus ajustes otras páginas, que no se tocan.
+  clear() { try { Object.keys(localStorage).filter((k) => k.startsWith('antifaz.')).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* ignorar */ } },
 };
 
 const KIND_TITLE = () => ({
@@ -40,7 +43,7 @@ const KIND_TITLE = () => ({
 });
 const findingHint = (f) => (f.manual ? t('Área marcada a mano') : f.kind === 'code' ? (f.qr ? t('Código QR') : t('Código de barras')) : f.hint);
 const kindWord = (k) => (k === 'company' ? t('Empresa') : k === 'person' ? t('Persona') : t('Otro'));
-const hiddenMessage = (n) => (n === 1 ? t('Se ocultó 1 dato sensible') : t('Se ocultaron %@ datos sensibles', n));
+const hiddenMessage = (n, disguised = false) => (disguised ? (n === 1 ? t('Se disfrazó 1 dato sensible') : t('Se disfrazaron %@ datos sensibles', n)) : n === 1 ? t('Se ocultó 1 dato sensible') : t('Se ocultaron %@ datos sensibles', n));
 const sizeText = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 // ---------- estado ----------
@@ -52,6 +55,8 @@ const S = {
   doc: null,                   // { name, isPdf, type, pages:[canvas], sizes:[{w,h}] }
   findings: [], page: 0, after: false, selected: null, afterCache: new Map(),
   cleanName: null, useCleanName: true,   // el nombre de la copia sin datos, si el del archivo los trae, y si se usa
+  disguise: store.get('disguise', false),   // «Ocultar» (negro) o «Disfrazar» (una etiqueta con el color del dueño)
+  lines: [], plan: null,       // lo que dio el lector, por página, y las etiquetas; solo en memoria
   codesUnsearched: false,      // este navegador no pudo buscar códigos QR ni de barras en el archivo abierto
   result: null,                // { blob, url, name, bytes, hidden, thumb }
   kinds: new Set(store.get('kinds', [...AUTOMATIC, ...LISTED])),
@@ -128,8 +133,8 @@ async function openFile(file) {
     let doc;
     if (isPdf(file)) {
       busy(t('Abriendo el PDF…'));
-      const r = await rasterize(await file.arrayBuffer());
-      doc = { name: baseName(file.name), isPdf: true, type: 'application/pdf', pages: r.pages, sizes: r.sizes };
+      const r = await rasterize(await file.arrayBuffer(), (n) => t('Página %@: no se pudo leer. El PDF original la trae dañada.', n));
+      doc = { name: baseName(file.name), isPdf: true, type: 'application/pdf', pages: r.pages, sizes: r.sizes, missing: r.missing };
     } else {
       busy(t('Abriendo la imagen…'));
       let canvas;
@@ -141,28 +146,42 @@ async function openFile(file) {
     S.stage = 'empty'; render();
     if (e instanceof PdfError && e.code === 'locked') showError(t('Este PDF tiene contraseña. Ábrelo, quítale la contraseña y vuelve a intentarlo.'));
     else if (e instanceof PdfError && e.code === 'tooMany') showError(t('Este PDF tiene demasiadas páginas para el navegador (máximo %@). Divídelo en partes o usa la app de Mac.', MAX_PAGES));
+    else if (e instanceof PdfError && e.code === 'damaged') showError(t('Este PDF trae dañadas todas sus páginas: no hay nada que leer.'));
     else if (e instanceof PdfError && e.code === 'empty') showError(t('Este PDF no tiene páginas.'));
     else if (e && e.message === 'image') showError(t('No pude abrir este archivo. Este navegador abre imágenes PNG, JPEG, WebP, GIF y BMP, y PDF. Las fotos HEIC del iPhone solo abren en Safari: expórtala a JPEG o PNG.'));
-    else if (e instanceof PdfError) showError(t('No pude abrir este archivo. Este navegador abre imágenes PNG, JPEG, WebP, GIF y BMP, y PDF. Las fotos HEIC del iPhone solo abren en Safari: expórtala a JPEG o PNG.'));
+    else if (e instanceof PdfError && e.code !== 'reader') showError(t('No pude abrir este archivo. Este navegador abre imágenes PNG, JPEG, WebP, GIF y BMP, y PDF. Las fotos HEIC del iPhone solo abren en Safari: expórtala a JPEG o PNG.'));
     else { console.error(e); showError(t('Algo falló al leer el archivo. Vuelve a intentarlo; si pasa otra vez, prueba con otro navegador.')); }
   }
 }
 
+const missingPages = (doc) => doc.missing || [];
+/** «Faltan las páginas 2 y 5: el PDF las trae dañadas.», o nada si no falta ninguna. */
+function missingNotice(doc) {
+  const nums = missingPages(doc).map((i) => String(i + 1));
+  if (!nums.length) return null;
+  const which = nums.length === 1 ? t('Falta la página %@: el PDF la trae dañada.', nums[0])
+    : t('Faltan las páginas %@: el PDF las trae dañadas.', new Intl.ListFormat(getLang() === 'pt' ? 'pt-BR' : getLang()).format(nums));
+  return h('p', { class: 'warnline missing', role: 'alert' }, `⚠ ${which} ${t('En la copia va en su lugar una hoja en blanco que lo dice.')}`);
+}
+
 async function scanDoc(doc, cfg) {
-  S.doc = doc; S.findings = []; S.page = 0; S.after = false; S.selected = null; S.afterCache = new Map(); S.codesUnsearched = false;
+  S.doc = doc; S.findings = []; S.page = 0; S.after = false; S.selected = null; S.lines = []; S.codesUnsearched = false; invalidateAfter();
   S.cleanName = cleanName(doc.name, cfg); S.useCleanName = true;
   const n = doc.pages.length;
   for (let i = 0; i < n; i++) {
+    if (missingPages(doc).includes(i)) continue;   // ahí solo está la hoja que avisa
     const prefix = n > 1 ? t('Leyendo la página %@ de %@…', i + 1, n) : t('Leyendo el texto de la imagen…');
     S.busy = { msg: prefix, pct: null }; S.stage = 'busy'; render();
     const lines = await recognizeLines(doc.pages[i], { langs: langsFor(getLang()), progress: ocrProgress(prefix) });
+    S.lines[i] = lines;
     S.findings.push(...findingsFromLines(lines, cfg, i));
     if (cfg.kinds.has('code')) {
       const codes = await findCodes(doc.pages[i]);
       if (codes) S.findings.push(...codeFindings(codes, i)); else S.codesUnsearched = true;
     }
   }
-  S.findings.sort((a, b) => a.page - b.page || a.rect.y - b.rect.y || a.rect.x - b.rect.x);
+  S.findings.sort((a, b) => a.page - b.page || (Math.abs(a.rect.y + a.rect.h / 2 - b.rect.y - b.rect.h / 2) > Math.min(a.rect.h, b.rect.h) * 0.5 ? a.rect.y - b.rect.y : a.rect.x - b.rect.x));
+  invalidateAfter(); S.after = S.disguise;
   S.stage = 'review'; render();
 }
 
@@ -188,7 +207,7 @@ async function openSample() {
 
 function resetDoc() {
   if (S.result && S.result.url) URL.revokeObjectURL(S.result.url);
-  S.doc = null; S.findings = []; S.page = 0; S.after = false; S.selected = null; S.afterCache = new Map(); S.result = null; S.stage = 'empty';
+  S.doc = null; S.findings = []; S.page = 0; S.after = false; S.selected = null; S.lines = []; S.result = null; S.stage = 'empty'; invalidateAfter();
 }
 
 async function pasteImage() {
@@ -205,18 +224,35 @@ async function pasteImage() {
 // ---------- hallazgos y resultado ----------
 
 const enabledCount = () => S.findings.filter((f) => f.enabled).length;
-function invalidateAfter() { S.afterCache = new Map(); }
+function invalidateAfter() { S.afterCache = new Map(); S.plan = null; }
+const plan = () => (S.plan ||= planOf(S.findings, S.lines));
+/** Una página como quedará en la copia. */
+const coveredCanvas = (src, page) => { const mine = S.findings.filter((f) => f.page === page); return S.disguise ? disguisedCanvas(src, mine, plan()) : redactedCanvas(src, mine); };
+function setDisguise(on) { S.disguise = on; store.set('disguise', on); S.after = on; invalidateAfter(); render(); }
+/** Lo que la persona corrige en una etiqueta: de quién es (`owner`) o qué es (`word`). Cambia en todos los sitios donde sale ese dato. */
+function correct(id, change) {
+  const { tags } = plan(); const tag = tags.get(id); const value = Placeholders.normalize(tag.value);
+  for (const f of S.findings) {
+    const o = tags.get(f.id);
+    if (f.id !== id && !(value && ownerWord(o.word) === ownerWord(tag.word) && Placeholders.normalize(o.value) === value)) continue;
+    if (change.word && ownerWord(change.word) !== ownerWord(wordOf(f))) delete f.owner;   // un nombre que no lo era deja de tener el dueño que tenía
+    Object.assign(f, change);
+  }
+  S.selected = id; invalidateAfter(); render();
+  document.querySelector(`[data-tag="${id}"]`)?.focus();
+}
 
 function toggleFinding(id) { const f = S.findings.find((x) => x.id === id); if (f) { f.enabled = !f.enabled; invalidateAfter(); render(); } }
 function setAll(on) { S.findings.forEach((f) => { f.enabled = on; }); invalidateAfter(); render(); }
 
+const suffix = () => (S.disguise ? '-disfrazado' : '-tapado');
 async function anonymize() {
   const doc = S.doc;
   busy(t('Creando la copia…'));
   await new Promise((r) => setTimeout(r, 30));
   let red; let blob; let ext;
   try {
-    red = doc.pages.map((p, i) => redactedCanvas(p, S.findings.filter((f) => f.page === i)));
+    red = doc.pages.map((p, i) => coveredCanvas(p, i));
     if (doc.isPdf) { blob = new Blob([await pdfFromCanvases(red, doc.sizes)], { type: 'application/pdf' }); ext = 'pdf'; }
     else { blob = await encode(red[0], doc.type, 0.92); ext = doc.type === 'image/jpeg' ? 'jpg' : 'png'; }
     if (!blob) throw new Error('encode');
@@ -228,9 +264,10 @@ async function anonymize() {
     return;
   }
   if (S.result && S.result.url) URL.revokeObjectURL(S.result.url);
-  S.result = { blob, url: URL.createObjectURL(blob), name: `${(S.useCleanName && S.cleanName) || doc.name}-tapado.${ext}`, bytes: blob.size, hidden: enabledCount(), thumb: red[0] };
+  S.result = { blob, url: URL.createObjectURL(blob), name: `${(S.useCleanName && S.cleanName) || doc.name}${suffix()}.${ext}`, bytes: blob.size, hidden: enabledCount(), thumb: red[0] };
+  if (S.disguise) S.ph.rememberFile(originals(plan(), new Set(S.findings.filter((f) => f.enabled).map((f) => f.id))));
   S.stage = 'done'; render();
-  toast(hiddenMessage(S.result.hidden));
+  toast(hiddenMessage(S.result.hidden, S.disguise));
 }
 
 function download() {
@@ -271,7 +308,7 @@ function drawStage(canvas) {
   canvas.width = src.width; canvas.height = src.height;
   let draw = src;
   if (S.after) {
-    if (!S.afterCache.has(S.page)) S.afterCache.set(S.page, redactedCanvas(src, S.findings.filter((f) => f.page === S.page)));
+    if (!S.afterCache.has(S.page)) S.afterCache.set(S.page, coveredCanvas(src, S.page));
     draw = S.afterCache.get(S.page);
   }
   canvas.getContext('2d').drawImage(draw, 0, 0);
@@ -310,6 +347,24 @@ function stageView() {
   return stage;
 }
 
+const WORD_TITLE = () => ({
+  client: t('Cliente'), company: t('Empresa'), cedula: t('Cédula'), nit: t('NIT'), document: t('Documento'), phone: t('Teléfono'), email: t('Correo'), address: t('Dirección'), card: t('Tarjeta'),
+  bank: t('Cuenta bancaria'), ip: t('Dirección IP'), token: t('Clave o token'), password: t('Contraseña'), code: t('Código QR o de barras'), datum: t('Otro dato'),
+});
+let newOwners = 0;
+/** La etiqueta que llevará un dato, con el color de su dueño. Es una lista desplegable: ahí se corrige de quién es y qué es. */
+function tagSelect(f) {
+  const { tags, owners } = plan(); const tag = tags.get(f.id); const isOwner = ownerWord(tag.word); const titles = WORD_TITLE();
+  const mark = (yes, text) => (yes ? `✓ ${text}` : text);
+  return h('select', { class: 'tagsel', 'data-tag': f.id, style: `background-color:${colorOf(tag)}`, title: t('Corregir la etiqueta'), 'aria-label': `${t('Etiqueta: %@', tag.label)}. ${t('Corregir la etiqueta')}`,
+    onchange: (e) => { const [what, v] = [e.target.value.slice(0, 2), e.target.value.slice(2)]; if (what === 'w:') correct(f.id, { word: v }); else if (what === 'o:') correct(f.id, { owner: v === '+' ? `nuevo|${++newOwners}` : v }); } },
+  h('option', { value: '', selected: true, hidden: true }, tag.owner == null ? tag.texts[tag.texts.length - 1] : tag.label),
+  h('optgroup', { label: isOwner ? t('Es la misma que…') : t('Es de…') },
+    owners.map((o) => h('option', { value: `o:${o.id}` }, mark(o.id === tag.owner, o.hint ? `${o.label} · ${o.hint}` : o.label))),
+    h('option', { value: 'o:+' }, t('Otro cliente')), isOwner ? null : h('option', { value: 'o:' }, mark(tag.owner == null, t('Sin asignar')))),
+  h('optgroup', { label: t('Qué es') }, Object.keys(WORDS).map((w) => h('option', { value: `w:${w}` }, mark(w === tag.word, titles[w])))));
+}
+
 function reviewView() {
   const d = S.doc; const n = d.pages.length;
   const seg = h('div', { class: 'seg', role: 'group', 'aria-label': t('Ver antes o después') },
@@ -322,19 +377,26 @@ function reviewView() {
   const bar = h('div', { class: 'bar' }, seg, pager, h('span', { class: 'spacer' }), h('span', { class: 'muted' }, d.name), h('button', { class: 'btn small', onclick: () => { resetDoc(); render(); } }, t('Cambiar archivo')));
   const wrap = h('div', { class: 'stage-wrap' }, stageView(), S.after ? null : h('div', { class: 'hint-pill' }, t('Arrastra sobre la imagen para tapar algo que no se detectó.')));
 
-  const list = S.findings.length ? h('div', { class: 'list' }, S.findings.map((f) => h('label', { class: `item${S.selected === f.id ? ' sel' : ''}`, onclick: (e) => { if (e.target.tagName !== 'INPUT') { S.selected = f.id; if (f.page !== S.page) S.page = f.page; render(); } } },
+  const list = S.findings.length ? h('div', { class: 'list' }, S.findings.map((f) => h('label', { class: `item${S.selected === f.id ? ' sel' : ''}`, onclick: (e) => { if (e.target.closest('select')) e.preventDefault(); else if (e.target.tagName !== 'INPUT') { S.selected = f.id; if (f.page !== S.page) S.page = f.page; render(); } } },
     h('input', { type: 'checkbox', checked: f.enabled, 'aria-label': `${KIND_TITLE()[f.kind]}: ${findingHint(f)}`, onchange: () => toggleFinding(f.id) }),
-    h('span', {}, h('div', { class: 'hint' }, findingHint(f)), h('div', { class: 'kind' }, n > 1 ? `${KIND_TITLE()[f.kind]} · ${t('pág. %@', f.page + 1)}` : KIND_TITLE()[f.kind]))))) : null;
-  const side = h('div', { class: 'side' },
+    h('span', {}, h('div', { class: 'hint' }, findingHint(f)), h('div', { class: 'kind' }, n > 1 ? `${KIND_TITLE()[f.kind]} · ${t('pág. %@', f.page + 1).replace(' ', '\u00a0')}` : KIND_TITLE()[f.kind])),
+    S.disguise ? [h('span', { class: 'spacer' }), tagSelect(f)] : null))) : null;
+  const free = S.disguise ? new Set(S.findings.filter((f) => f.enabled).map((f) => plan().tags.get(f.id)).filter((x) => x.owner == null).map((x) => x.label)).size : 0;
+  const side = h('div', { class: 'side' }, missingNotice(d),
+    h('div', { class: 'seg how', role: 'group', 'aria-label': t('Cómo se tapa') },
+      h('button', { 'aria-pressed': String(!S.disguise), onclick: () => setDisguise(false) }, t('Ocultar')),
+      h('button', { 'aria-pressed': String(S.disguise), onclick: () => setDisguise(true) }, t('Disfrazar'))),
+    h('p', { class: 'muted tight' }, S.disguise ? t('Cambia cada dato por una etiqueta. Mismo número y mismo color: mismo dueño.') : t('Tapa cada dato con negro.')),
     S.findings.length
       ? [h('div', { class: 'bar', style: 'padding:0;border:0' }, h('h2', {}, t('%@ encontrados', S.findings.length)), h('span', { class: 'spacer' }), h('button', { class: 'linkbtn', onclick: () => setAll(true) }, t('Todos')), h('button', { class: 'linkbtn', onclick: () => setAll(false) }, t('Ninguno'))),
-        h('p', { class: 'muted' }, t('Quita la marca de lo que no quieras tapar.')), list]
+        h('p', { class: S.disguise ? 'warnline tight' : 'muted' }, S.disguise ? t('El dueño se deduce por cercanía y puede fallar: revísalo. Para corregirlo, haz clic en la etiqueta.') : t('Quita la marca de lo que no quieras tapar.')), list]
       : [h('h2', {}, t('No encontré datos sensibles')), h('p', { class: 'muted' }, t('Eso no significa que no haya: revisa la imagen. Si ves algo, arrastra sobre él para taparlo, o añade el término en Ajustes › Mi lista.'))],
     h('div', { class: 'spacer' }),
+    free ? h('p', { class: 'warnline tight' }, free === 1 ? t('1 dato sin asignar.') : t('%@ datos sin asignar.', free)) : null,
     S.codesUnsearched ? h('p', { class: 'warnline', role: 'note' }, t('Este navegador no busca códigos QR ni de barras: si hay uno, arrastra sobre él para taparlo.')) : null,
     S.cleanName ? h('div', { class: 'cleanname' }, h('p', { class: 'warnline', id: 'cleanname-note' }, t('El nombre del archivo también trae datos.')),
-      h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: S.useCleanName, 'aria-describedby': 'cleanname-note', onchange: (e) => { S.useCleanName = e.target.checked; } }), h('span', {}, t('Quitarlos: la copia se llamará «%@»', `${S.cleanName}-tapado`)))) : null,
-    h('button', { class: 'btn primary big', onclick: anonymize }, enabledCount() === 0 ? t('Guardar copia sin tapar nada') : t('Tapar (%@)', enabledCount())),
+      h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: S.useCleanName, 'aria-describedby': 'cleanname-note', onchange: (e) => { S.useCleanName = e.target.checked; } }), h('span', {}, t('Quitarlos: la copia se llamará «%@»', `${S.cleanName}${suffix()}`)))) : null,
+    h('button', { class: 'btn primary big', onclick: anonymize }, enabledCount() === 0 ? t('Guardar copia sin tapar nada') : S.disguise ? t('Disfrazar (%@)', enabledCount()) : t('Ocultar (%@)', enabledCount())),
     h('p', { class: 'muted' }, d.isPdf ? t('Se crea una copia nueva; el PDF resultante es una imagen y no se podrá buscar ni copiar su texto.') : t('Se crea una copia nueva; el original no se toca.')));
   return h('div', { class: 'review' }, h('div', { class: 'preview-col' }, bar, wrap), side);
 }
@@ -348,7 +410,7 @@ function resultView() {
     img.addEventListener('dragstart', (e) => { e.dataTransfer.setData('DownloadURL', `${r.blob.type}:${r.name}:${r.url}`); });
   }
   return h('div', { class: 'result' },
-    h('div', { class: 'ok', 'aria-hidden': true }, '✓'), h('h1', {}, hiddenMessage(r.hidden)), img,
+    h('div', { class: 'ok', 'aria-hidden': true }, '✓'), h('h1', {}, hiddenMessage(r.hidden, S.disguise)), img,
     h('div', { class: 'mono' }, `${r.name} · ${sizeText(r.bytes)}`),
     d.isPdf ? h('p', { class: 'muted' }, t('Este PDF ahora es una imagen: ya no se puede buscar ni copiar su texto. Tamaño: %@', sizeText(r.bytes))) : null,
     h('div', { class: 'row' },
@@ -356,6 +418,7 @@ function resultView() {
       d.isPdf ? null : h('button', { class: 'btn big', onclick: copyResult }, t('Copiar')),
       h('button', { class: 'btn big', onclick: () => { S.stage = 'review'; render(); } }, t('Volver a revisar')),
       h('button', { class: 'btn big', onclick: () => { resetDoc(); render(); } }, t('Tapar otro'))),
+    S.disguise ? h('p', { class: 'muted', style: 'max-width:560px' }, t('Pega la respuesta de la IA en «Devolver»: «Teléfono 1» vuelve a ser el dato real. Solo recuerda el último archivo, y mientras esta pestaña esté abierta.')) : null,
     h('p', { class: 'warnline' }, '⚠ ' + t('Revisa el resultado antes de compartirlo: la lectura del texto puede fallar y algún dato podría no taparse.')));
 }
 
@@ -422,7 +485,7 @@ function updateRestorePanes() {
   const out = $('#rest-out'); if (out) out.textContent = r.text;
   const st = $('#rest-status'); if (!st) return;
   st.replaceChildren();
-  if (S.ph.size === 0) st.append(h('p', { class: 'muted' }, t('No recuerdo ninguna equivalencia. Primero tapa los datos de un texto en la pestaña «Texto» y envíalo a la IA.')));
+  if (S.ph.size === 0) st.append(h('p', { class: 'muted' }, t('No recuerdo ninguna equivalencia. Primero tapa los datos de un texto en la pestaña «Texto», o disfraza un archivo, y envíalo a la IA.')));
   else if (S.answer) {
     st.append(h('p', {}, t('Se devolvieron %@ datos.', r.restored)));
     if (r.unknown > 0) st.append(h('p', { class: 'warnline' }, t('Etiquetas que no reconozco: %@ (¿pulsaste «Olvidar todo» o vienen de otra sesión?).', r.unknown)));
@@ -467,17 +530,18 @@ function openSettings() {
         h('select', { 'aria-label': t('Idioma'), onchange: async (e) => { await setLang(e.target.value); document.querySelector('dialog')?.close(); render(); } },
           [['es', 'Español'], ['en', 'English'], ['pt', 'Português (Brasil)']].map(([v, n]) => h('option', { value: v, selected: getLang() === v }, n)))),
       h('section', {}, h('h3', {}, t('Privacidad')), h('p', { class: 'muted' }, t('La página no guarda lo que encuentra: ni en el navegador ni en ningún servidor. Solo recuerda tus ajustes y tu lista, en este navegador. Las equivalencias del texto viven en memoria hasta que pulses «Olvidar todo» o cierres la pestaña.')),
-        h('button', { class: 'btn', onclick: () => { if (confirm(t('¿Borrar tus ajustes y tu lista de este navegador?'))) { try { localStorage.clear(); } catch (e) { /* ignorar */ } S.kinds = new Set([...AUTOMATIC, ...LISTED]); S.terms = []; draw(); } } }, t('Borrar mis ajustes y mi lista'))));
+        h('button', { class: 'btn', onclick: () => { if (confirm(t('¿Borrar tus ajustes y tu lista de este navegador?'))) { store.clear(); S.kinds = new Set([...AUTOMATIC, ...LISTED]); S.terms = []; if (S.disguise) setDisguise(false); draw(); } } }, t('Borrar mis ajustes y mi lista'))));
   };
   draw();
   dialog(t('Ajustes'), body);
 }
 
 const HELP = () => [
-  [t('Cómo se usa'), t('Arrastra una imagen o un PDF a la ventana, o pega un texto. La página marca lo sensible; quita la marca de lo que no debe taparse y pulsa «Tapar». Sale una copia nueva lista para descargar, arrastrar a la IA o copiar.')],
+  [t('Cómo se usa'), t('Arrastra una imagen o un PDF a la ventana, o pega un texto. La página marca lo sensible; quita la marca de lo que no debe taparse, escoge «Ocultar» o «Disfrazar» y pulsa el botón de abajo. Sale una copia nueva lista para descargar, arrastrar a la IA o copiar.')],
   [t('Qué busca la página'), t('Correos, teléfonos (incluidos celulares y fijos de Colombia), tarjetas, documentos (cédula, tarjeta de identidad, NIT, RUT, CPF, DNI y otros), cuentas bancarias, direcciones IP, claves y tokens, contraseñas escritas con «clave:» o «password:», códigos QR y de barras, nombres de personas (por lo que los rodea, como «la señora…», «Nombre:» o la firma, o por un nombre común seguido de apellido) y los términos de tu lista.')],
   [t('Qué NO detecta'), t('Direcciones, fechas de nacimiento, placas, rostros y firmas: tápalos a mano, arrastrando sobre ellos. Tampoco empresas que no estén en tu lista, nombres de personas sin nada que los anuncie (como «Reunión con Juan»), contraseñas escritas con puntos, texto muy pequeño o borroso, ni números de documento sueltos sin ninguna palabra que los acompañe (como «cédula» o «NIT»). Los códigos QR y de barras solo se buscan en los navegadores que traen su propio lector, como Chrome y Edge en Mac; en los demás, la página te avisa para que los tapes a mano. Por eso siempre hay que revisar.')],
   [t('Tapar a mano'), t('Si ves algo que la página no marcó, arrastra el ratón (o el dedo) sobre la imagen para dibujar un recuadro: se tapa igual que lo demás.')],
+  [t('Ocultar o disfrazar'), t('«Ocultar» tapa cada dato con negro. «Disfrazar» (imágenes y PDF) lo cambia por una etiqueta, como CLIENTE 1, TELÉFONO 1 o CORREO 1, para que la IA entienda de quién es cada cosa. El mismo número y el mismo color son del mismo dueño; si tiene dos teléfonos, son 1A y 1B. Antifaz deduce el dueño por lo que está en el mismo renglón o encima, y puede fallar: lo que no está claro dice SIN ASIGNAR. Haz clic en una etiqueta de la lista para corregir de quién es o qué es. Una dirección se marca a mano y se le pone su etiqueta. Ten en cuenta que agrupar los datos de alguien también da más pistas de quién es.')],
   [t('PDF: qué cambia'), t('Cada página se convierte en imagen, se tapa y se arma un PDF nuevo. Así lo tapado no se puede recuperar ni copiar. A cambio, el PDF nuevo ya no se puede buscar ni seleccionar texto, y pesa más. Se borran autor, título y demás metadatos.')],
   [t('Texto pegado y marcadores'), t('Cada dato se cambia por una etiqueta como [CORREO 1] o [EMPRESA 1]. El mismo dato recibe siempre la misma etiqueta mientras la pestaña esté abierta. «Olvidar todo» borra esa memoria.')],
   [t('Devolver los datos reales'), t('Después de enviar un texto tapado a la IA, pega su respuesta en la pestaña «Devolver»: las etiquetas como [CORREO 1] vuelven a ser los datos reales. Funciona solo mientras esta pestaña siga abierta. Ese resultado muestra datos reales: úsalo para ti.')],
@@ -530,13 +594,13 @@ function openVerify() {
           h('li', {}, navigator.onLine ? t('Ahora estás en línea.') : t('Ahora estás sin conexión (y la página sigue funcionando).')))),
       h('section', {}, h('h3', {}, t('Compruébalo tú en 1 minuto')),
         h('ol', { class: 'plain' },
-          h('li', {}, t('Pulsa «Preparar para usar sin conexión» (descarga el lector de texto, unos 10 MB, una sola vez).')),
+          h('li', {}, t('Pulsa «Preparar para usar sin conexión» (descarga el lector de texto, unos 11 MB, una sola vez).')),
           h('li', {}, t('Desconecta el internet de tu equipo (modo avión).')),
           h('li', {}, t('Carga una imagen o un PDF y tapa sus datos: todo debe seguir funcionando.')),
           h('li', {}, t('Opcional: abre las herramientas del navegador (F12 › Red) y mira que no haya ninguna petición a otros dominios.'))),
         h('div', { class: 'row', style: 'justify-content:flex-start' }, h('button', { class: 'btn', id: 'prep', onclick: () => prepareOffline((m) => { offlineMsg = m; const p = $('#prep-msg'); if (p) p.textContent = m; }) }, t('Preparar para usar sin conexión')), h('span', { class: 'muted', id: 'prep-msg' }, offlineMsg))),
       h('section', {}, h('h3', {}, t('Lo que esto NO demuestra')), h('p', { class: 'muted' }, t('Demuestra lo que hace esta página en tu navegador. No controla lo que hagan las extensiones que tengas instaladas ni el equipo en el que la abras. Si tu empresa lo exige, puede pedirle a sistemas que revise el código o que aloje la página dentro de la red de la empresa.'))),
-      h('p', { class: 'muted' }, `Blacklime Antifaz · ${t('Versión')} ${VERSION}`));
+      h('p', { class: 'muted' }, `Blacklime Antifaz · ${t('Versión')} ${VISIBLE_VERSION}`));
   };
   draw();
   dialog(t('Verifica que nada sale de tu equipo'), box);
@@ -582,7 +646,7 @@ function footer() {
   return h('footer', { class: 'bottom' },
     h('span', {}, t('Todo se procesa en tu navegador; nada se sube a internet.')),
     h('span', { class: 'strong' }, t('Puede dejar pasar algo: revisa antes de compartir.')),
-    h('span', {}, `Blacklime Antifaz v${VERSION}`));
+    h('span', {}, `Blacklime Antifaz v${VISIBLE_VERSION}`));
 }
 
 function render() {
