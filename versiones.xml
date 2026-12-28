@@ -5,22 +5,36 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Antifaz</title>
         <sparkle:bundleIdentifier>ai.andresjaramillo.antifaz</sparkle:bundleIdentifier>
         <item>
-            <title>0.9.4</title>
-            <pubDate>Thu, 24 Dec 2026 16:04:08 -0500</pubDate>
+            <title>0.8.8</title>
+            <pubDate>Mon, 28 Dec 2026 08:21:18 -0500</pubDate>
             <link>https://andresjaramilloai.github.io/antifaz/</link>
-            <sparkle:version>202612241603</sparkle:version>
-            <sparkle:shortVersionString>0.9.4</sparkle:shortVersionString>
+            <sparkle:version>202612280821</sparkle:version>
+            <sparkle:shortVersionString>0.8.8</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[## 0.9.4 beta
+            <description sparkle:format="markdown"><![CDATA[## 0.8.8 beta
+
+- Disfrazar: en imágenes, PDF y videos cambia cada dato por una etiqueta, como CLIENTE 1 o TELÉFONO 1, con un color por dueño.
+- Disfrazar varios archivos a la vez: cada persona lleva la misma etiqueta en todos.
+- Al soltar varios archivos, se escoge cómo taparlos antes de empezar.
+- Si se cancela a la mitad, ya no queda guardada una copia incompleta.
+- «Devolver» también reconoce las etiquetas del último archivo disfrazado.
+- En los videos, tapa un dato que aparece en varios sitios a la vez.
+- Comprueba que el lector de texto del Mac no se salte renglones.
+- Se escoge dónde quedan las copias.
+- Configuración nueva, con el mismo orden de las otras apps Blacklime.
+- Más protección para los archivos y los permisos.
+- La numeración empieza de nuevo: la 0.8.8 es más nueva que la 0.9.4.
+
+## 0.9.4 beta
 
 - Primera beta de la app para Mac.
 - Avisa cuando hay una versión nueva y se actualiza con su permiso.
 ]]></description>
-            <enclosure url="https://github.com/andresjaramilloai/antifaz/releases/download/v0.9.4/Antifaz-0.9.4.dmg" length="1624135" type="application/octet-stream" sparkle:edSignature="6MUNGGHFoLc7Tk8rovxCY3qEouHy2vUyohLdD62m6WDdjKg9dzySI4fZFu+Wh6DEjnVTk2i4NbPIoPT3vdU4CQ=="></enclosure>
+            <enclosure url="https://github.com/andresjaramilloai/antifaz/releases/download/v0.8.8/Antifaz-0.8.8.dmg" length="1707623" type="application/octet-stream" sparkle:edSignature="47jTca5zbom1R93e76EcuzN3IBlrtfHLgb3aV4ef4Mi54SQwgHPK0apiBhppTtT1lOJNwGJMyBs11J/gDjlpCg=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: Psw/K+EzGpooM8NWrvlz7r3H0i5xqXA83V/I+UshuROi3SmZmHvPG2JGRgFU2x7xHNif+llCAHuF260l1O8kBw==
-length: 1492
+edSignature: J21qTp8Wm1X9lQKpQeg/KbfkXf257lx8RbELayySr8UFJAqxgnM99CB7yhqtSIaRpUmjMBuS7MfcVxHrg8K8Bw==
+length: 2315
 -->
