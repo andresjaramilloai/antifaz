@@ -14,27 +14,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <description sparkle:format="markdown"><![CDATA[## 0.8.8 beta
 
-- Disfrazar: en imágenes, PDF y videos cambia cada dato por una etiqueta, como CLIENTE 1 o TELÉFONO 1, con un color por dueño.
-- Disfrazar varios archivos a la vez: cada persona lleva la misma etiqueta en todos.
-- Al soltar varios archivos, se escoge cómo taparlos antes de empezar.
-- Si se cancela a la mitad, ya no queda guardada una copia incompleta.
-- «Devolver» también reconoce las etiquetas del último archivo disfrazado.
-- En los videos, tapa un dato que aparece en varios sitios a la vez.
-- Comprueba que el lector de texto del Mac no se salte renglones.
+- Primera versión beta para todos.
+- Busca datos privados en imágenes, PDF, videos y textos.
+- Ocultar los tapa con negro. Disfrazar los cambia por etiquetas, como CLIENTE 1 o TELÉFONO 1, con un color por dueño.
+- Sirve con varios archivos a la vez: al disfrazar, cada persona lleva la misma etiqueta en todos.
+- «Devolver» pone los datos reales en la respuesta de la IA.
 - Se escoge dónde quedan las copias.
-- Configuración nueva, con el mismo orden de las otras apps Blacklime.
-- Más protección para los archivos y los permisos.
-- La numeración empieza de nuevo: la 0.8.8 es más nueva que la 0.9.4.
-
-## 0.9.4 beta
-
-- Primera beta de la app para Mac.
+- En español, inglés y portugués.
 - Avisa cuando hay una versión nueva y se actualiza con su permiso.
 ]]></description>
             <enclosure url="https://github.com/andresjaramilloai/antifaz/releases/download/v0.8.8/Antifaz-0.8.8.dmg" length="1707623" type="application/octet-stream" sparkle:edSignature="47jTca5zbom1R93e76EcuzN3IBlrtfHLgb3aV4ef4Mi54SQwgHPK0apiBhppTtT1lOJNwGJMyBs11J/gDjlpCg=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: J21qTp8Wm1X9lQKpQeg/KbfkXf257lx8RbELayySr8UFJAqxgnM99CB7yhqtSIaRpUmjMBuS7MfcVxHrg8K8Bw==
-length: 2315
+edSignature: vqes6KXTJ58gK75btJUxbPhSPlS4t+qcKQizdZxDHJX0starB03Id5TkbOLTNADKGAMr2zJ+89pxYsoxzp8jDQ==
+length: 1910
 -->
